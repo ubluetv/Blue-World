@@ -66,3 +66,6 @@ android/captures/
 # IDE
 .vscode/
 .idea/
+
+# Túnel local (não versionar)
+cloudflared.exe
