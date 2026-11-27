@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Blue World</string>
+    <string name="title_activity_main">Blue World</string>
+    <string name="package_name">world.blue.app</string>
+    <string name="custom_url_scheme">world.blue.app</string>
+</resources>

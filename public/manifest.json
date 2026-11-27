@@ -1,0 +1,59 @@
+﻿{
+  "id": "/",
+  "name": "Blue World — MMO & Mundo Económico e Social",
+  "short_name": "Blue World",
+  "description": "Entre, construa, negocie e governe no Blue World. Mundo persistente 3D de cidades, economia e sociedade.",
+  "start_url": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "background_color": "#020617",
+  "theme_color": "#38bdf8",
+  "orientation": "any",
+  "scope": "/",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Mensagens",
+      "short_name": "Mensagens",
+      "description": "Abrir as mensagens do telemóvel Blue World",
+      "url": "/?phone=messages",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Amigos",
+      "short_name": "Amigos",
+      "description": "Abrir a lista de amigos do Blue World",
+      "url": "/?phone=friends",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Chamadas",
+      "short_name": "Chamadas",
+      "description": "Abrir o histórico e fazer chamadas",
+      "url": "/?phone=calls",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "categories": ["games", "social"],
+  "lang": "pt-PT",
+  "prefer_related_applications": false
+}

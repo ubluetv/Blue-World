@@ -1,0 +1,45 @@
+# Blue World — Blueprint de deploy no Render
+# Cria automaticamente o servidor, o disco persistente e as variáveis de ambiente.
+# No Render: Dashboard → New → Blueprint → apontar para este repositório.
+
+databases:
+  # Redis opcional para perseguição/estado partilhado entre múltiplas instâncias.
+  # O jogo funciona sem Redis (modo single-node), por isso está desligado.
+  # - name: blue-world-redis
+  #   plan: free
+
+services:
+  - type: web
+    name: blue-world
+    runtime: node
+    plan: starter
+    region: frankfurt
+    branch: main
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    # NOTA: discos persistentes exigem plano pago (Starter+).
+    # No plano Free, remove o bloco "disk" abaixo e usa DATA_DIR=/tmp/data
+    # (os dados serão perdidos a cada deploy/reinício).
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: DATA_DIR
+        value: /opt/render/project/src/data
+      - key: ALLOWED_ORIGINS
+        value: '*'
+      - key: FIREBASE_API_KEY
+        sync: false
+      - key: SERVER_URL
+        sync: false
+      # Descomenta quando usares Redis:
+      # - key: REDIS_URL
+      #   fromDatabase:
+      #     name: blue-world-redis
+      #     property: connectionString
+    disk:
+      name: blue-world-data
+      mountPath: /opt/render/project/src/data
+      sizeGB: 1

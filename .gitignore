@@ -1,0 +1,68 @@
+# Blue World — .gitignore
+
+# Dependências
+node_modules/
+
+# Build output (gerado por npm run build)
+dist/
+server.js
+
+# Segredos / ambiente — NUNCA versionar
+.env
+.env.local
+.env.*
+!.env.example
+firebase-applet-config.json
+firebase-blueprint.json
+metadata.json
+
+# Dados locais (contas, terrenos, mensagens — NÃO versionar)
+data/
+*.db
+*.db-wal
+*.db-shm
+sessions.json
+users.json
+social.json
+
+# Logs de execução
+*.log
+*.err.log
+prod*.log
+server_*.log
+build_*.txt
+tsc_*.txt
+final_*.txt
+e2.txt
+f2.txt
+r1.txt
+r2.txt
+r3.txt
+engine_last.txt
+features_last.txt
+
+# Testes / capturas locais
+.visual/
+.chrome-profile/
+.chrome-profile-fresh/
+
+# Ficheiros temporários do Windows
+Thumbs.db
+.DS_Store
+*.tmp
+
+# Token GitHub — NUNCA versionar depois do push
+push-auto.bat
+push-github.bat
+GITHUB-PUSH.md
+
+# Gradle / Android build output (mantém só o projeto Capacitor)
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+android/captures/
+
+# IDE
+.vscode/
+.idea/
