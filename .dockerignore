@@ -2,7 +2,8 @@ node_modules
 dist
 build
 coverage
-data
+# Apenas a pasta de dados SQLite na raiz (NÃO excluir src/data/)
+/data
 .env
 .env.local
 .env.*.local

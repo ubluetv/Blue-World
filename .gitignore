@@ -16,8 +16,8 @@ firebase-applet-config.json
 firebase-blueprint.json
 metadata.json
 
-# Dados locais (contas, terrenos, mensagens — NÃO versionar)
-data/
+# Dados SQLite da raiz (não versionar) — não excluir src/data/
+/data
 *.db
 *.db-wal
 *.db-shm
