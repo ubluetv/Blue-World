@@ -15,7 +15,7 @@ import {
   updateDoc,
   getDocFromServer,
 } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import firebaseConfig from './config/firebase.json';
 import { NEW_CITIZEN_START_BC, NEW_CITIZEN_START_REPUTATION, NEW_CITIZEN_START_MT } from './config/economy';
 
 // Initialize Firebase App
