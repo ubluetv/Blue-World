@@ -25,7 +25,7 @@ RUN npm install --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY --from=build /app/server.ts ./server.ts
 COPY --from=build /app/server ./server
 COPY --from=build /app/dist ./dist
-COPY --from=build /app/firebase-applet-config.json ./firebase-applet-config.json
+COPY --from=build /app/src/config/firebase.json ./src/config/firebase.json
 COPY --from=build /app/tsconfig.json ./tsconfig.json
 COPY --from=build /app/vite.config.ts ./vite.config.ts
 

@@ -240,10 +240,17 @@ function authError(res: Response, status: number, error: string, code?: string) 
 
 // ——— Configuração do Firebase para validar o login Google ———
 function readFirebaseConfig(): { apiKey?: string } {
-  try {
-    const file = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(file)) return parseJsonFile(fs.readFileSync(file, 'utf8'));
-  } catch {}
+  // Tenta vários caminhos (raiz e src/config) — o build Docker usa src/config.
+  const candidates = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    path.resolve(process.cwd(), 'src/config/firebase.json'),
+    path.resolve(process.cwd(), 'dist/config/firebase.json'),
+  ];
+  for (const file of candidates) {
+    try {
+      if (fs.existsSync(file)) return parseJsonFile(fs.readFileSync(file, 'utf8'));
+    } catch {}
+  }
   return {};
 }
 
