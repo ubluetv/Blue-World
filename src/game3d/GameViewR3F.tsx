@@ -12,6 +12,8 @@ import { ReceptionOverlay } from '../components/ReceptionOverlay';
 import { ChurchSermonOverlay } from '../components/ChurchSermonOverlay';
 import { NewcomerToast } from '../components/NewcomerToast';
 import { RaceOverlay } from '../components/RaceOverlay';
+import { FitnessHud } from '../components/FitnessHud';
+import { CelebrationToast } from '../components/CelebrationToast';
 import { initMultiplayer } from '../net/initMultiplayer';
 import { useGame } from '../context/GameContext';
 
@@ -54,6 +56,8 @@ export function GameViewR3F() {
       <ChurchSermonOverlay />
       <NewcomerToast />
       <RaceOverlay />
+      <FitnessHud />
+      <CelebrationToast />
       <MissionRunner />
       {showTutorial && <TutorialOverlay onClose={() => setShowTutorial(false)} />}
     </div>

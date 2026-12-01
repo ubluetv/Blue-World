@@ -111,6 +111,75 @@ export const MISSIONS: Mission[] = [
     rewardReputation: 50,
     rewardLand: true,
   },
+  // ——— Capítulo 4: conhecer o presidente, novos amigos e indústria ———
+  {
+    id: 'm7-presidente-escritorio',
+    chapter: 4,
+    title: 'Um café com o Presidente',
+    story:
+      'O Presidente Municipal recebe cidadãos no seu gabinete. Vai conhecê-lo — cada visita aumenta a tua influência na cidade.',
+    objectives: [
+      { label: 'Vai ao Palácio Presidencial', targetLocationId: 'president', radius: 16, action: 'none' },
+      { label: 'Conversa com o Presidente', targetLocationId: 'president', radius: 16, action: 'talk_npc' },
+    ],
+    rewardBC: 2500,
+    rewardReputation: 20,
+  },
+  {
+    id: 'm8-novo-amigo',
+    chapter: 4,
+    title: 'Um novo amigo na cidade',
+    story:
+      'Um cidadão recém-chegado à cidade não conhece ninguém. Vai até casa dele e faze-o sentir-se em casa.',
+    objectives: [
+      { label: 'Vai à casa do novo amigo', targetLocationId: 'new_friend', radius: 14, action: 'none' },
+      { label: 'Conhece o novo amigo', targetLocationId: 'new_friend', radius: 14, action: 'talk_npc' },
+    ],
+    rewardBC: 1500,
+    rewardReputation: 15,
+  },
+  {
+    id: 'm9-industria',
+    chapter: 4,
+    title: 'O coração industrial',
+    story:
+      'Blue Industrial nunca dorme. Conhece a zona fabril e descobre como os agentes autónomos produzem e vendem sem parar.',
+    objectives: [
+      { label: 'Vai à Zona Industrial', targetLocationId: 'industrial_zone', radius: 18, action: 'none' },
+      { label: 'Fala com o capataz', targetLocationId: 'industrial_zone', radius: 18, action: 'talk_npc' },
+    ],
+    rewardBC: 3200,
+    rewardReputation: 18,
+  },
+  {
+    id: 'm10-mudanca-cidade',
+    chapter: 5,
+    title: 'Mudar de cidade',
+    story:
+      'O arquipélago tem seis cidades, cada uma com a sua identidade. Chama um táxi e visita outra cidade: novos mercados, novos agentes, novas oportunidades.',
+    objectives: [
+      { label: 'Vai ao Aeroporto', targetLocationId: 'airport', radius: 20, action: 'none' },
+      { label: 'Viaja para outra cidade', targetLocationId: 'airport', radius: 20, action: 'enter_building' },
+    ],
+    rewardBC: 4000,
+    rewardReputation: 25,
+    rewardLand: true,
+  },
+  {
+    id: 'm11-recorde-corrida',
+    chapter: 5,
+    title: 'Novos recordes na estrada',
+    story:
+      'Há uma nova autoestrada de corrida e um mercado de empreendedores. Bate um recorde, ganha massa corporal e desbloqueia itens.',
+    objectives: [
+      { label: 'Vai à Autoestrada de Corrida', targetLocationId: 'race_highway', radius: 18, action: 'none' },
+      { label: 'Corre e bate um recorde', targetLocationId: 'race_highway', radius: 18, action: 'buy_car' },
+      { label: 'Visita o novo mercado', targetLocationId: 'new_market', radius: 18, action: 'list_product' },
+    ],
+    rewardBC: 6000,
+    rewardReputation: 35,
+    rewardLand: true,
+  },
 ];
 
 /** Missão inicial (primeira vez que o jogador entra no jogo) */

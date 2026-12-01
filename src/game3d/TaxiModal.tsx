@@ -6,7 +6,7 @@
  */
 import React, { useState } from 'react';
 import { useGame } from '../context/GameContext';
-import { worldBus, startRide, requestTeleport } from './worldBus';
+import { worldBus, startRide, requestTeleport, callTaxiToPlayer } from './worldBus';
 import { sound } from '../utils/audio';
 
 const CITY_SPOTS = [
@@ -25,20 +25,30 @@ export function TaxiModal({ onClose }: { onClose: () => void }) {
 
   const rideTo = (label: string, toX: number, toZ: number, fare: number, onArrive: () => void, dur = 4.2) => {
     if (!spendBC(fare, `🚕 Táxi — ${label}`)) return;
+    callTaxiToPlayer();
     setGoing(label);
-    setEta(Math.ceil(dur));
-    worldBus.carColor = '#facc15';
-    startRide(toX, toZ, dur, () => {
-      onArrive();
-      // devolve a cor do carro do jogador (se tiver um)
-      worldBus.carColor = worldBus.ownedCar?.color || '#22d3ee';
-      sound.playChime();
-    });
-    const t0 = Date.now();
+    setEta(Math.ceil(dur) + 4);
+    let started = false;
+    let rideStart = 0;
+    const startedAt = Date.now();
     const timer = setInterval(() => {
-      const left = Math.max(0, Math.ceil(dur - (Date.now() - t0) / 1000));
+      const pickup = worldBus.taxiPickup;
+      if (pickup.active && pickup.arrived && !started) {
+        started = true;
+        rideStart = Date.now();
+        worldBus.carColor = '#facc15';
+        startRide(toX, toZ, dur, () => {
+          pickup.active = false;
+          onArrive();
+          worldBus.carColor = worldBus.ownedCar?.color || '#22d3ee';
+          sound.playChime();
+        });
+      }
+      const left = started
+        ? Math.max(0, Math.ceil(dur - (Date.now() - rideStart) / 1000))
+        : Math.max(0, 5 - Math.round((Date.now() - startedAt) / 1000));
       setEta(left);
-      if (left <= 0) {
+      if (started && left <= 0) {
         clearInterval(timer);
         setGoing(null);
         onClose();
@@ -74,7 +84,9 @@ export function TaxiModal({ onClose }: { onClose: () => void }) {
         {going ? (
           <div className="py-10 text-center">
             <div className="text-5xl animate-bounce">🚕</div>
-            <div className="text-sm font-bold text-yellow-300 mt-4">A conduzir até {going}…</div>
+            <div className="text-sm font-bold text-yellow-300 mt-4">
+              {worldBus.taxiPickup.active && !worldBus.taxiPickup.arrived ? 'O táxi está a chegar…' : `A conduzir até ${going}…`}
+            </div>
             <div className="text-xs text-slate-400 mt-1">{eta > 0 ? `Chegamos em ${eta}s` : 'Já chegaste!'}</div>
             <div className="mt-4 h-2 w-2/3 mx-auto rounded-full bg-slate-800 overflow-hidden">
               <div className="h-full bg-yellow-400 transition-all" style={{ width: `${Math.max(5, 100 - eta * 20)}%` }} />

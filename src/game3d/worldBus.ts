@@ -138,6 +138,26 @@ type WorldBusState = {
     position: number;
     prizeBC: number;
   };
+  /** Táxi a caminho do jogador (antes da viagem) */
+  taxiPickup: {
+    active: boolean;
+    x: number;
+    z: number;
+    rot: number;
+    arrived: boolean;
+    targetX: number;
+    targetZ: number;
+  };
+  /** Massa corporal / forma física do cidadão (0..100) */
+  bodyMass: number;
+  distanceWalked: number;
+  /** Efeito de celebração ativo (partículas brilhantes) */
+  celebration: {
+    active: boolean;
+    color: string;
+    label: string;
+    until: number;
+  };
   /** Callback de multa (ligado pelo React) */
   onFine?: (amount: number, reason: string) => void;
   /** Callback de fim de corrida (ligado pelo React) */
@@ -271,6 +291,18 @@ export const worldBus: WorldBusState = {
     position: 1,
     prizeBC: 8000,
   },
+  taxiPickup: {
+    active: false,
+    x: 0,
+    z: 0,
+    rot: 0,
+    arrived: false,
+    targetX: 0,
+    targetZ: 0,
+  },
+  bodyMass: 50,
+  distanceWalked: 0,
+  celebration: { active: false, color: '#facc15', label: '', until: 0 },
 
   missionId: null,
   objectiveIndex: 0,
@@ -441,6 +473,29 @@ export function endRace(finished = true) {
   worldBus.race.finished = finished;
 }
 
+/** Chama um táxi até à posição atual do jogador. */
+export function callTaxiToPlayer(): void {
+  const pickup = worldBus.taxiPickup;
+  const a = Math.random() * Math.PI * 2;
+  pickup.active = true;
+  pickup.arrived = false;
+  pickup.targetX = worldBus.playerX;
+  pickup.targetZ = worldBus.playerZ;
+  pickup.x = worldBus.playerX + Math.cos(a) * 46;
+  pickup.z = worldBus.playerZ + Math.sin(a) * 46;
+  pickup.rot = a + Math.PI;
+}
+
+/** Dispara uma celebração brilhante com cor e mensagem. */
+export function celebrate(label: string, color = '#facc15', seconds = 2.4): void {
+  worldBus.celebration = {
+    active: true,
+    color,
+    label,
+    until: performance.now() + seconds * 1000,
+  };
+}
+
 /** Avança um ponto de controlo; devolve true quando a volta fecha. */
 export function hitRaceCheckpoint(index: number): boolean {
   const race = worldBus.race;
@@ -507,4 +562,6 @@ if (typeof window !== 'undefined') {
   (window as any).__bwStealCar = stealCar;
   (window as any).__bwStartChase = startChase;
   (window as any).__bwSayToReceptionist = sayToReceptionist;
+  (window as any).__bwCallTaxi = callTaxiToPlayer;
+  (window as any).__bwCelebrate = celebrate;
 }

@@ -26,6 +26,8 @@ import { ProfessionController } from './ProfessionController';
 import { NpcLayer, CarLayer } from './NpcLayer';
 import { PoliceLayer } from './PoliceLayer';
 import { RaceTrackLayer } from './RaceTrackLayer';
+import { EffectsLayer } from './EffectsLayer';
+import { AutoAgents } from './AutoAgents';
 import { InteriorLayer } from './InteriorLayer';
 import { RemotePlayersLayer } from './RemotePlayersLayer';
 import { useGame } from '../context/GameContext';
@@ -455,6 +457,8 @@ export function World() {
           <CarLayer />
           <PoliceLayer />
           <RaceTrackLayer />
+          <EffectsLayer />
+          <AutoAgents />
           <InteriorLayer />
           <RemotePlayersLayer />
           <PlayerR3F />

@@ -32,6 +32,7 @@ import {
 } from '../data/initialData';
 import { sound } from '../utils/audio';
 import { worldApi } from '../utils/worldApi';
+import { celebrate, worldBus } from '../game3d/worldBus';
 import { OUTFIT_CATALOG, loadEquippedLocal, loadWardrobeLocal, saveEquippedLocal, saveWardrobeLocal } from '../game3d/outfitCatalog';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import {
@@ -701,6 +702,10 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const spawnFloatingCash = (text: string, x: number = 50, y: number = 50, color: string = '#38bdf8') => {
     const id = Math.random().toString(36).substring(7);
     setFloatingCoins((prev) => [...prev, { id, text, x, y, color }]);
+    // Celebração brilhante em conquistas, dinheiro e compras.
+    if (/conclu|ganho|ganh|compr|constru|recorde|missão|missao|recompensa|upgrade|adquir/i.test(text)) {
+      celebrate(text.slice(0, 32), color, 2.6);
+    }
     setTimeout(() => {
       setFloatingCoins((prev) => prev.filter((item) => item.id !== id));
     }, 1800);

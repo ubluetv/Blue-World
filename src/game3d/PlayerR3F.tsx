@@ -407,6 +407,12 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
     }
     g.position.y = GROUND_Y + jumpY.current;
 
+    // 🚶 Massa corporal: andar/correr ganha forma física (desbloqueia itens).
+    if (moving && !isDriving && !ride.active) {
+      worldBus.distanceWalked += Math.abs(moveSpeed.current) * dt;
+      worldBus.bodyMass = Math.min(100, worldBus.bodyMass + Math.abs(moveSpeed.current) * dt * 0.06);
+    }
+
     // O modelo partilhado anima pernas/braços/corpo a partir deste estado.
     motion.current.moving = moving;
     motion.current.sprint = sprint;
@@ -582,14 +588,14 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
       worldBus.distanceToTarget = 0;
     }
 
-    // Seta flutuante que aponta para o destino
+    // Seta flutuante que aponta para o destino — usa a direção do MUNDO diretamente.
     const np = worldBus.nextPoint;
     if (gpsArrow.current) {
       if (np && !worldBus.interior.inside) {
         gpsArrow.current.visible = true;
         const ang = Math.atan2(np.x - g.position.x, np.z - g.position.z);
         gpsArrow.current.rotation.y = ang - facing.current;
-        gpsArrow.current.position.y = 2.75 + Math.sin(animTime.current * 3.2) * 0.14;
+        gpsArrow.current.position.y = 2.9 + Math.sin(animTime.current * 3.2) * 0.12;
       } else {
         gpsArrow.current.visible = false;
       }

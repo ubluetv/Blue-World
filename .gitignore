@@ -45,6 +45,8 @@ features_last.txt
 .visual/
 .chrome-profile/
 .chrome-profile-fresh/
+.chrome-profile-v5/
+.chrome-check/
 
 # Ficheiros temporÃ¡rios do Windows
 Thumbs.db
@@ -67,5 +69,5 @@ android/captures/
 .vscode/
 .idea/
 
-# Túnel local (não versionar)
+# Tï¿½nel local (nï¿½o versionar)
 cloudflared.exe
