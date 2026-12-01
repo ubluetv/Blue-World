@@ -23,7 +23,7 @@ Invoke-RestMethod http://localhost:3100/api/auth/config
 1. Cria um repositório no GitHub e envia o projeto (sem `node_modules`, `dist`, `.env`, `data`).
 2. Em [render.com](https://render.com) → **New → Blueprint** → escolhe o repositório.
 3. O `render.yaml` já define:
-   - build: `npm ci && npm run build`
+   - build: `npm install && npm run build`
    - start: `npm start`
    - disco persistente em `/var/data` com `DATA_DIR=/var/data`
    - health check em `/api/health`

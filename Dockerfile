@@ -5,7 +5,7 @@ WORKDIR /app
 
 # Instala dependências (inclui devDependencies para o build do Vite)
 COPY package*.json ./
-RUN npm ci
+RUN npm install --no-audit --no-fund
 
 COPY . .
 RUN npm run build
@@ -19,7 +19,7 @@ ENV PORT=3000
 ENV DATA_DIR=/app/data
 
 COPY package*.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN npm install --omit=dev --no-audit --no-fund && npm cache clean --force
 
 # Servidor + build estático
 COPY --from=build /app/server.ts ./server.ts
