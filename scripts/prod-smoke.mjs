@@ -146,8 +146,24 @@ try {
   report.timings.loadMs = Date.now() - t0;
   report.timings.loadEvent = loaded;
 
-  // Dá tempo ao React/R3F para arrancar.
-  await sleep(12000);
+  // Dá tempo ao React/R3F para arrancar (a rede pode estar lenta).
+  let booted = false;
+  let bootInfo = {};
+  for (let i = 0; i < 50; i++) {
+    const bootRes = await s('Runtime.evaluate', {
+      expression: `(() => ({
+        canvas: document.querySelectorAll('canvas').length,
+        textLen: (document.body.innerText || '').trim().length,
+        hasLogin: /Entra no Blue World|Continuar como visitante/i.test(document.body.innerText || ''),
+      }))()`,
+      returnByValue: true,
+    });
+    bootInfo = bootRes.result?.value || {};
+    if (bootInfo.canvas > 0 && bootInfo.textLen > 50) { booted = true; break; }
+    await sleep(3000);
+  }
+  report.timings.booted = booted;
+  report.timings.bootInfo = bootInfo;
   report.timings.totalMs = Date.now() - t0;
 
   const evalRes = await s('Runtime.evaluate', {
@@ -178,10 +194,23 @@ try {
   report.screenshot = shotPath;
 
   if (process.env.GUEST === '1') {
+    // Espera que o ecrã de entrada apareça.
+    let loginReady = false;
+    for (let i = 0; i < 20; i++) {
+      const res = await s('Runtime.evaluate', {
+        expression: `/Continuar como visitante/i.test(document.body.innerText || '')`,
+        returnByValue: true,
+      });
+      if (res.result?.value === true) { loginReady = true; break; }
+      await sleep(3000);
+    }
+    report.loginReady = loginReady;
+
     const clicked = await s('Runtime.evaluate', {
       expression: `(() => {
-        const target = [...document.querySelectorAll('button, a, [role="button"]')]
-          .find(el => /continuar como visitante/i.test(el.textContent || ''));
+        const els = [...document.querySelectorAll('button, a, [role="button"], span, div')]
+          .filter(el => /^\\s*Continuar como visitante\\s*$/i.test(el.textContent || ''));
+        const target = els[0]?.closest('button, a, [role="button"]') || els[0];
         if (!target) return false;
         target.scrollIntoView({ block: 'center' });
         target.click();
@@ -190,7 +219,27 @@ try {
       returnByValue: true,
     });
     report.guestClick = clicked.result?.value === true;
-    await sleep(18000);
+
+    // Espera o jogo entrar (o modal desaparece e a cena 3D fica ativa).
+    let inGame = false;
+    for (let i = 0; i < 25; i++) {
+      const res = await s('Runtime.evaluate', {
+        expression: `(() => {
+          const body = (document.body.innerText || '').replace(/\\s+/g, ' ').trim();
+          return {
+            inGame: body.includes('BLUE CITY') && !body.includes('Continuar como visitante'),
+            textLen: body.length,
+            canvas: document.querySelectorAll('canvas').length,
+          };
+        })()`,
+        returnByValue: true,
+      });
+      const v = res.result?.value || {};
+      if (v.inGame) { inGame = true; break; }
+      await sleep(3000);
+    }
+    report.timings.inGame = inGame;
+    await sleep(3000);
 
     const gameRes = await s('Runtime.evaluate', {
       expression: `(() => {
@@ -214,7 +263,10 @@ try {
 
   report.errors = consoleErrors.slice(0, 25);
   report.exceptions = exceptions.slice(0, 15);
-  report.ok = !!value.title && consoleErrors.length === 0 && exceptions.length === 0;
+  report.ok = !!value.title && booted && consoleErrors.length === 0 && exceptions.length === 0;
+  if (process.env.GUEST === '1') {
+    report.ok = report.ok && report.guestClick === true && report.timings.inGame === true;
+  }
 } catch (err) {
   report.fatal = String(err && err.stack || err);
 } finally {
