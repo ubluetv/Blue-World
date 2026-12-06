@@ -1,34 +1,113 @@
 <div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
+
+# 🌐 Blue World
+### MMO & Mundo Económico e Social
+
+**Jogar agora:** **https://blue-world.onrender.com**
+
 </div>
 
-# Run and deploy your AI Studio app
+---
 
-This contains everything you need to run your app locally.
+## O que é
 
-View your app in AI Studio: https://ai.studio/apps/a2ea5752-91da-48d3-bc63-d20a1341428a
+Blue World é um MMO 3D persistente onde cada cidadão entra com **500 BC**, explora
+cidades, compra terrenos, constrói, trabalha, faz negócios, anda de táxi, conduz,
+corre corridas, entra na igreja e pode até candidatar-se a Presidente.
 
-## Run Locally
+O mundo continua a evoluir mesmo quando não estás ligado: agentes autónomos
+passeiam, vendem, conversam e fazem campanha; as cidades crescem e guardam
+memória de tudo no servidor.
 
-**Prerequisites:**  Node.js (>=20) and (optional) Redis for multiplayer scaling.
+## Funcionalidades
 
-1. Install dependencies:
-   `npm install --legacy-peer-deps`
-2. Copy environment template:
-   `cp .env.example .env.local`
-3. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-4. (Optional) Start Redis: `redis-server` or `docker compose up redis`
-5. Run the app:
-   `npm run dev`
+- **Mundo 3D aberto** — várias cidades, estradas, mar, voo sem limite de altitude.
+- **Conta persistente** — 500 BC iniciais, carteira, reputação, progresso e terrenos.
+- **Telemóvel in-game** — apps, navegador, Play Store, chamadas e vídeo-chamadas.
+- **Cidadãos únicos** — rostos, roupa, sentar, correr e ganhar massa corporal.
+- **Economia real** — mercado, empregos, táxis, stands de carros, publicidade e cofres.
+- **Terrenos e construção** — compra lotes e constrói edifícios com persistência SQLite.
+- **Igreja da Luz Divina** — sermão automático em pt-PT com legendas e assentos.
+- **Táxi e polícia** — o táxi vem ter contigo; roubar carros gera perseguição.
+- **Missões e corridas** — recompensas em BC, terrenos e desbloqueios por nível.
+- **Presidência** — gated a 250 000 BC + 70 de reputação.
+- **Agentes autónomos** — NPCs que respondem, vendem e fazem campanha.
+- **Performance adaptativa** — presets Low/Medium/High/Ultra e deteção automática.
+- **PWA + APK + installers** — joga no browser, telemóvel ou desktop.
 
-## Multiplayer & Global Deployment
+## Stack
 
-- Real-time multiplayer via Socket.IO with Redis pub/sub for horizontal scaling.
-- Health: `GET /api/health`  •  Metrics: `GET /api/metrics` (Prometheus)
-- Online players: `GET /api/players`
-- Global deploy: `docker compose up -d` (app + redis + nginx load balancer)
-- CI/CD: `.github/workflows/deploy.yml`
+React 19 · TypeScript · Vite · Three.js / React Three Fiber · Express · Socket.IO ·
+SQLite (`node:sqlite`, WAL) · Firebase Auth · Capacitor.
 
-## 3D Plugin System
+## Começar localmente
 
-Plugins live in `src/plugins/`. Implement `BlueWorldPlugin` and register via `pluginManager.register()`. Example: `FloatingOrbsPlugin`.
+```bash
+npm install
+npm run dev
+```
+
+Abre **http://localhost:3000** (ou define `PORT`).
+
+Opcional: copia `.env.example` para `.env.local` e define `GEMINI_API_KEY` para
+as funcionalidades de IA.
+
+### Build de produção
+
+```bash
+npm run build
+npm start
+```
+
+## Deploy
+
+| Alvo | Guia |
+|---|---|
+| Render (servidor + SQLite persistente) | [`DEPLOY-RENDER.md`](DEPLOY-RENDER.md) |
+| Firebase Hosting (frontend) | [`DEPLOY-FIREBASE.md`](DEPLOY-FIREBASE.md) |
+| APK Android | `.github/workflows/build-apk.yml` |
+| Windows / Unix | `install-windows.bat`, `install-unix.sh`, `start-blue-world.bat` |
+
+> Para um MMO sempre online, usa o plano **Starter** no Render e monta o disco
+> em `/app/data` (Docker). O plano Free adormece e não tem disco persistente.
+
+## Controlos
+
+| Tecla | Ação |
+|---|---|
+| `W` / `S` | Andar à frente / atrás |
+| `A` / `D` | Virar |
+| `Shift` | Correr |
+| `Espaço` | Saltar |
+| `E` | Interagir / entrar |
+| `C` | Sentar / levantar |
+| `Esc` | Menu |
+
+Telemóvel: joystick virtual + botões de ação.
+
+## Verificações automáticas
+
+Com Chrome em `--remote-debugging-port=9222` e o servidor local a correr:
+
+```bash
+node scripts/church-check.mjs      # igreja: entrada, sermão, assento, saída
+node scripts/action-check.mjs      # ações e movimento
+node scripts/features-check.mjs    # missões, corridas, novo cidadão
+node scripts/engine-v2-check.mjs   # SQLite, terrenos, construção, eventos
+node scripts/prod-smoke.mjs        # smoke test ao deploy de produção
+```
+
+## Estrutura
+
+```
+server/            API, Socket.IO, autenticação, economia, engine SQLite
+src/game3d/        cena 3D, jogador, agentes, carros, igreja, táxi, polícia
+src/components/    HUD, modais e telemóvel
+src/context/       estado global do jogo
+src/data/          dados iniciais (cidades, NPCs, eventos, anúncios)
+scripts/           testes e ferramentas
+```
+
+---
+
+Feito com azul, código e muita ambição. 💙

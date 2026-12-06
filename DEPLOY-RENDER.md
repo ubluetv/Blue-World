@@ -1,7 +1,11 @@
 # Deploy no Render — passo a passo
 
-O Blue World corre no Render como **Web Service** (Node) com um **disco
-persistente** para o SQLite (`data/world.db`, contas, terrenos e mensagens).
+> **Estado atual:** https://blue-world.onrender.com — deploy **Docker** (Dockerfile).
+> O SQLite vive em `/app/data/world.db`; para persistir, o disco tem de estar
+> montado em **`/app/data`** (ver secção do disco).
+
+O Blue World corre no Render como **Web Service** com um **disco persistente**
+para o SQLite (`world.db`, contas, terrenos e mensagens).
 
 ## Opção A — Blueprint (mais rápido)
 
@@ -16,17 +20,22 @@ persistente** para o SQLite (`data/world.db`, contas, terrenos e mensagens).
 Na página que abriste
 (`https://dashboard.render.com/web/new?onboarding=active`):
 
-| Campo | Valor |
-|---|---|
-| Runtime | **Node** |
-| Build Command | `npm install && npm run build` |
-| Start Command | `npm start` |
-| Plan | **Starter** (o disco persistente exige plano pago) |
-| Region | Frankfurt (mais perto de Portugal/Brasil) |
-| Health Check Path | `/api/health` |
+> O serviço atual foi criado como **Docker** (deteta o `Dockerfile`
+> automaticamente; não precisas de build/start command). A opção **Node**
+> também funciona com os comandos indicados.
 
-> No **plano Free** o Render não permite discos. Podes usar Free sem disco
-> (dados perdidos a cada reinício) ou Starter com disco (recomendado).
+| Campo | Docker (atual) | Node nativo |
+|---|---|---|
+| Runtime | **Docker** | **Node** |
+| Build Command | (do `Dockerfile`) | `npm install && npm run build` |
+| Start Command | (do `Dockerfile` → `npm start`) | `npm start` |
+| Plan | **Starter** | **Starter** |
+| Region | Frankfurt | Frankfurt |
+| Health Check Path | `/api/health` | `/api/health` |
+
+> No **plano Free** o Render não permite discos e o serviço adormece. Podes usar
+> Free sem disco (dados perdidos a cada reinício) ou Starter com disco
+> (recomendado para o mundo persistente).
 
 ### Variáveis de ambiente (Environment)
 
@@ -34,7 +43,7 @@ Na página que abriste
 |---|---|
 | `NODE_ENV` | `production` |
 | `PORT` | `10000` |
-| `DATA_DIR` | `/opt/render/project/src/data` |
+| `DATA_DIR` | `/app/data` (Docker) ou `/opt/render/project/src/data` (Node) |
 | `ALLOWED_ORIGINS` | `*` |
 | `FIREBASE_API_KEY` | (opcional — da tua config Firebase) |
 | `SERVER_URL` | `https://blue-world.onrender.com` (ou o teu domínio) |
@@ -42,14 +51,29 @@ Na página que abriste
 
 ### Disco persistente (IMPORTANTE)
 
-Sem disco, o Render apaga `data/` a cada deploy e perdes contas/terrenos:
+Sem disco, o Render apaga `data/` a cada deploy e perdes contas/terrenos.
 
-1. No serviço → **Disks** → **Add Disk**.
-2. Name: `blue-world-data`
-3. Mount Path: `/opt/render/project/src/data`
-4. Size: 1 GB
+**O serviço atual usa Docker** (`Dockerfile`), com working dir `/app`. Nesse caso:
 
-> O `DATA_DIR` tem de apontar exatamente para o mount path do disco.
+| Campo | Valor |
+|---|---|
+| Name | `blue-world-data` |
+| Mount Path | **`/app/data`** |
+| Size | 1 GB |
+
+E define a variável `DATA_DIR=/app/data`.
+
+> Se em vez disso usares o **Blueprint** (`render.yaml`, runtime Node nativo),
+> o mount path correto é `/opt/render/project/src/data` e o `DATA_DIR` deve
+> apontar para esse caminho. Confirma sempre em `/api/health` o campo
+> `storage.dbFile`: o caminho indicado tem de estar dentro do disco montado.
+
+### Plano (serviço sempre online)
+
+O plano **Free adormece após ~15 minutos sem tráfego** — o primeiro acesso
+seguinte mostra “SERVICE WAKING UP” e demora ~60 s. Para um MMO sempre online,
+o serviço tem de estar em **Starter** (ou superior). O disco persistente também
+exige plano pago.
 
 ## Depois de deploy
 

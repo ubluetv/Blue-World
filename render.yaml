@@ -1,6 +1,10 @@
 # Blue World — Blueprint de deploy no Render
 # Cria automaticamente o servidor, o disco persistente e as variáveis de ambiente.
 # No Render: Dashboard → New → Blueprint → apontar para este repositório.
+#
+# NOTA: este blueprint cria um serviço Node NATIVO (mount /opt/render/project/src/data).
+# O serviço atualmente publicado (blue-world.onrender.com) foi criado como DOCKER;
+# nesse caso o disco tem de ser montado em /app/data. Ver DEPLOY-RENDER.md.
 
 databases:
   # Redis opcional para perseguição/estado partilhado entre múltiplas instâncias.
