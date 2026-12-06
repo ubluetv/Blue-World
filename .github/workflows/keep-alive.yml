@@ -1,0 +1,37 @@
+name: Keep Alive
+
+# Mantém o serviço do Render acordado (o plano Free adormece após ~15 min).
+# Corre a cada 10 minutos; também pode ser executado manualmente.
+# NOTA: consome horas de instância do plano Free (750h/mês). Para um MMO
+# sempre online e com disco persistente, usa o plano Starter.
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: keep-alive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Acordar Blue World
+        env:
+          HEALTH_URL: https://blue-world.onrender.com/api/health
+        run: |
+          set -euo pipefail
+          for i in 1 2 3; do
+            echo "Tentativa $i..."
+            if curl -fsS --max-time 90 "$HEALTH_URL"; then
+              echo ""
+              echo "✅ Blue World online."
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "❌ Serviço não respondeu."
+          exit 1

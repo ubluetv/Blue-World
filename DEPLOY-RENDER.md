@@ -75,6 +75,11 @@ seguinte mostra “SERVICE WAKING UP” e demora ~60 s. Para um MMO sempre onlin
 o serviço tem de estar em **Starter** (ou superior). O disco persistente também
 exige plano pago.
 
+> Existe um workflow `.github/workflows/keep-alive.yml` que faz ping ao
+> `/api/health` a cada 10 minutos para evitar o spin-down enquanto o serviço
+> estiver em Free. Isso **não** resolve a falta de disco nem deve substituir o
+> upgrade para Starter (consome as 750 h/mês do plano Free).
+
 ## Depois de deploy
 
 - Abre `https://blue-world.onrender.com/api/health` → `{"status":"ok"}`.
