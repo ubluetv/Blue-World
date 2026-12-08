@@ -7,6 +7,7 @@
  */
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
+import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { inputState, resetInputState } from './inputState';
 import { computeBuildingSpecs } from './cityLayout';
@@ -24,6 +25,9 @@ const RUN_SPEED = 13;
 const TURN_SPEED = 2.9;
 const JUMP_FORCE = 9.5;
 const GRAVITY = 22;
+/** Condução: velocidade máxima e marcha-atrás. */
+const CAR_MAX_SPEED = 32;
+const CAR_REVERSE_SPEED = 11;
 
 /** Altura do grupo raiz: o avatar (escalado) assenta os pés no chão. */
 const GROUND_Y = 0.8;
@@ -59,6 +63,12 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
   const lastMoveSent = useRef(0);
   const wasSeated = useRef(false);
   const moveSpeed = useRef(0);
+  const carSpeed = useRef(0);
+  const carSteer = useRef(0);
+  const lastCarSpeed = useRef(0);
+  const wasDriving = useRef(false);
+  const carWheelPivots = useRef<Array<THREE.Group | null>>([]);
+  const carWheelSpins = useRef<Array<THREE.Group | null>>([]);
   const motion = useRef<CharacterMotion>({ moving: false, sprint: false, seated: false });
   const { camera } = useThree();
   const { cities, selectedCityId, player, citizenId }: any = useGame();
@@ -342,46 +352,71 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
     const turnInput = locked ? 0 : (inputState.left ? 1 : 0) - (inputState.right ? 1 : 0);
     let moving = forwardInput !== 0 && !ride.active && !seated;
 
+    // Entrar/sair do carro: zera a física para não herdar velocidade.
+    if (wasDriving.current !== isDriving) {
+      carSpeed.current = 0;
+      carSteer.current = 0;
+      lastCarSpeed.current = 0;
+      wasDriving.current = isDriving;
+    }
+
     if (!ride.active) {
-      let targetSpeed = 0;
       const useAnalog = analogMoving && !locked;
 
-      if (useAnalog) {
-        // Câmara olha do ponto atrás do jogador para ele; o "frente" no ecrã
-        // é a direção da câmara projetada no chão.
-        const fwdX = -Math.sin(rig.yaw);
-        const fwdZ = -Math.cos(rig.yaw);
-        const rightX = fwdZ;
-        const rightZ = -fwdX;
-        let dirX = fwdX * inputState.analogY + rightX * inputState.analogX;
-        let dirZ = fwdZ * inputState.analogY + rightZ * inputState.analogX;
-        const dirLen = Math.hypot(dirX, dirZ);
-        if (dirLen > 0.001) {
-          dirX /= dirLen;
-          dirZ /= dirLen;
-          const desired = Math.atan2(dirX, dirZ);
-          const diff = ((desired - facing.current + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-          facing.current += diff * Math.min(1, dt * 12);
-          const base = isDriving ? 24 : sprint ? RUN_SPEED : WALK_SPEED;
-          targetSpeed = base * analogMagnitude;
+      if (isDriving) {
+        // ——— Física de condução: aceleração/travagem suaves e direção com grip ———
+        const throttle = locked ? 0 : useAnalog ? inputState.analogY : forwardInput;
+        const steer = locked ? 0 : useAnalog ? inputState.analogX : turnInput;
+        const target =
+          throttle > 0.04
+            ? CAR_MAX_SPEED * Math.min(1, throttle)
+            : throttle < -0.04
+              ? -CAR_REVERSE_SPEED * Math.min(1, -throttle)
+              : 0;
+        carSpeed.current = THREE.MathUtils.damp(carSpeed.current, target, throttle !== 0 ? 1.8 : 3.6, dt);
+        carSteer.current = THREE.MathUtils.damp(carSteer.current, steer, 8, dt);
+        if (Math.abs(carSpeed.current) > 0.2) {
+          const grip = 0.6 + Math.min(1.05, Math.abs(carSpeed.current) / CAR_MAX_SPEED);
+          facing.current += carSteer.current * grip * dt * Math.sign(carSpeed.current);
         }
+        moveSpeed.current = carSpeed.current;
       } else {
-        // O corpo vira com A/D — a câmara acompanha a nova direção
-        if (turnInput !== 0) {
-          facing.current += turnInput * (isDriving ? 3.3 : TURN_SPEED) * dt;
+        let targetSpeed = 0;
+        if (useAnalog) {
+          // Câmara olha do ponto atrás do jogador para ele; o "frente" no ecrã
+          // é a direção da câmara projetada no chão.
+          const fwdX = -Math.sin(rig.yaw);
+          const fwdZ = -Math.cos(rig.yaw);
+          const rightX = fwdZ;
+          const rightZ = -fwdX;
+          let dirX = fwdX * inputState.analogY + rightX * inputState.analogX;
+          let dirZ = fwdZ * inputState.analogY + rightZ * inputState.analogX;
+          const dirLen = Math.hypot(dirX, dirZ);
+          if (dirLen > 0.001) {
+            dirX /= dirLen;
+            dirZ /= dirLen;
+            const desired = Math.atan2(dirX, dirZ);
+            const diff = ((desired - facing.current + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+            facing.current += diff * Math.min(1, dt * 12);
+            targetSpeed = (sprint ? RUN_SPEED : WALK_SPEED) * analogMagnitude;
+          }
+        } else {
+          // O corpo vira com A/D — a câmara acompanha a nova direção
+          if (turnInput !== 0) {
+            facing.current += turnInput * TURN_SPEED * dt;
+          }
+          targetSpeed =
+            forwardInput !== 0 ? (sprint ? RUN_SPEED : WALK_SPEED) * (forwardInput < 0 ? 0.55 : 1) * forwardInput : 0;
         }
-        targetSpeed = forwardInput !== 0
-          ? (isDriving ? 24 : sprint ? RUN_SPEED : WALK_SPEED) * (forwardInput < 0 ? 0.55 : 1) * forwardInput
-          : 0;
-      }
 
-      // Aceleração / travagem suave — o personagem não para nem arranca
-      // instantaneamente, o que dá peso e fluidez ao movimento.
-      moveSpeed.current = THREE.MathUtils.lerp(
-        moveSpeed.current,
-        targetSpeed,
-        Math.min(1, dt * (targetSpeed !== 0 ? 5.5 : 9))
-      );
+        // Aceleração / travagem suave — o personagem não para nem arranca
+        // instantaneamente, o que dá peso e fluidez ao movimento.
+        moveSpeed.current = THREE.MathUtils.lerp(
+          moveSpeed.current,
+          targetSpeed,
+          Math.min(1, dt * (targetSpeed !== 0 ? 5.5 : 9))
+        );
+      }
       const speed = moveSpeed.current;
       moving = !seated && !ride.active && Math.abs(speed) > 0.35;
 
@@ -468,7 +503,8 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
     // Nos bancos da igreja, uma câmera lateral no corredor mostra o jogador e o altar.
     const cinematicSeat = seated && nearSeat?.kind === 'banco';
     // Sentado: câmera mais perto e mais alta para ver por cima do espaldar do banco.
-    const jitterless = inside ? (seated ? 3.4 : 4.8) : Math.max(4.5, rig.dist);
+    const drivingPull = isDriving ? Math.min(2.8, Math.abs(carSpeed.current) * 0.075) : 0;
+    const jitterless = inside ? (seated ? 3.4 : 4.8) : Math.max(4.5, rig.dist) + drivingPull;
     const seatedLift = seated ? 1.5 : 0;
 
     // ——— A câmara cola-se atrás do personagem (facing + π) ———
@@ -554,6 +590,28 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
         });
       }
     }
+    // ——— Dinâmica visual do carro: body roll, pitch e rodas a girar ———
+    if (isDriving) {
+      const speedRatio = Math.min(1, Math.abs(carSpeed.current) / CAR_MAX_SPEED);
+      const rollTarget = -carSteer.current * speedRatio * 0.18;
+      const accel = (carSpeed.current - lastCarSpeed.current) / Math.max(dt, 0.001);
+      const pitchTarget = THREE.MathUtils.clamp(-accel * 0.0035, -0.08, 0.08);
+      carBody.current.rotation.z = THREE.MathUtils.damp(carBody.current.rotation.z, rollTarget, 7, dt);
+      carBody.current.rotation.x = THREE.MathUtils.damp(carBody.current.rotation.x, pitchTarget, 7, dt);
+      lastCarSpeed.current = carSpeed.current;
+      const spin = (carSpeed.current * dt) / 0.28;
+      carWheelSpins.current.forEach((w) => {
+        if (w) w.rotation.x -= spin;
+      });
+      carWheelPivots.current.forEach((p, idx) => {
+        if (p) p.rotation.y = idx < 2 ? carSteer.current * 0.45 : 0;
+      });
+    } else if (carBody.current) {
+      carBody.current.rotation.x = THREE.MathUtils.damp(carBody.current.rotation.x, 0, 8, dt);
+      carBody.current.rotation.z = THREE.MathUtils.damp(carBody.current.rotation.z, 0, 8, dt);
+      lastCarSpeed.current = 0;
+    }
+
     if (humanBody.current) humanBody.current.visible = !inVehicle;
     if (taxiSign.current) taxiSign.current.visible = !!ride.active;
 
@@ -676,37 +734,118 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
 
       {/* ——— MODO CONDUÇÃO (carro do jogador, detalhado) ——— */}
       <group ref={carBody} visible={false} position={[0, -0.74, 0]}>
-        <mesh castShadow position={[0, 0.38, 0]}>
-          <boxGeometry args={[1.95, 0.55, 4.1]} />
-          <meshStandardMaterial userData={{ paint: true }} color={worldBus.carColor || '#22d3ee'} metalness={0.65} roughness={0.25} />
+        {/* Carroçaria arredondada */}
+        <RoundedBox args={[1.95, 0.55, 4.1]} radius={0.1} smoothness={2} castShadow position={[0, 0.38, 0]}>
+          <meshStandardMaterial userData={{ paint: true }} color={worldBus.carColor || '#22d3ee'} metalness={0.72} roughness={0.2} />
+        </RoundedBox>
+        {/* Capô inclinado */}
+        <RoundedBox args={[1.85, 0.28, 1.05]} radius={0.06} smoothness={2} castShadow rotation={[0.08, 0, 0]} position={[0, 0.55, 1.55]}>
+          <meshStandardMaterial userData={{ paint: true }} color={worldBus.carColor || '#22d3ee'} metalness={0.66} roughness={0.24} />
+        </RoundedBox>
+        {/* Mala */}
+        <RoundedBox args={[1.86, 0.24, 0.7]} radius={0.06} smoothness={2} castShadow rotation={[-0.05, 0, 0]} position={[0, 0.52, -1.75]}>
+          <meshStandardMaterial userData={{ paint: true }} color={worldBus.carColor || '#22d3ee'} metalness={0.66} roughness={0.24} />
+        </RoundedBox>
+        {/* Cabine de vidro */}
+        <RoundedBox args={[1.65, 0.62, 2.1]} radius={0.14} smoothness={2} castShadow position={[0, 0.92, -0.15]}>
+          <meshStandardMaterial color="#38bdf8" metalness={0.92} roughness={0.06} transparent opacity={0.52} />
+        </RoundedBox>
+        {/* Tejadilho */}
+        <RoundedBox args={[1.68, 0.07, 2.15]} radius={0.035} smoothness={2} castShadow position={[0, 1.24, -0.15]}>
+          <meshStandardMaterial userData={{ paint: true }} color={worldBus.carColor || '#22d3ee'} metalness={0.55} roughness={0.3} />
+        </RoundedBox>
+        {/* Saias laterais */}
+        <mesh castShadow position={[0, 0.2, 0]}>
+          <boxGeometry args={[1.99, 0.1, 3.5]} />
+          <meshStandardMaterial color="#0f172a" metalness={0.35} roughness={0.75} />
         </mesh>
-        <mesh castShadow position={[0, 0.52, 1.55]}>
-          <boxGeometry args={[1.85, 0.28, 1.0]} />
-          <meshStandardMaterial userData={{ paint: true }} color={worldBus.carColor || '#22d3ee'} metalness={0.6} roughness={0.28} />
-        </mesh>
-        <mesh castShadow position={[0, 0.92, -0.15]}>
-          <boxGeometry args={[1.65, 0.62, 2.1]} />
-          <meshStandardMaterial color="#38bdf8" metalness={0.85} roughness={0.08} transparent opacity={0.55} />
-        </mesh>
-        <mesh castShadow position={[0, 1.24, -0.15]}>
-          <boxGeometry args={[1.68, 0.06, 2.15]} />
-          <meshStandardMaterial userData={{ paint: true }} color={worldBus.carColor || '#22d3ee'} metalness={0.5} roughness={0.35} />
-        </mesh>
+        {/* Para-choques */}
+        <RoundedBox args={[1.98, 0.18, 0.24]} radius={0.05} smoothness={2} position={[0, 0.32, 2.02]}>
+          <meshStandardMaterial color="#1e293b" metalness={0.45} roughness={0.55} />
+        </RoundedBox>
+        <RoundedBox args={[1.98, 0.18, 0.22]} radius={0.05} smoothness={2} position={[0, 0.32, -2.02]}>
+          <meshStandardMaterial color="#1e293b" metalness={0.45} roughness={0.55} />
+        </RoundedBox>
         {/* Sinal de TÁXI (visível durante a viagem) */}
         <mesh ref={taxiSign} visible={false} position={[0, 1.42, -0.15]}>
           <boxGeometry args={[0.62, 0.2, 0.32]} />
-          <meshBasicMaterial color="#fef08a" />
+          <meshBasicMaterial color="#fef08a" toneMapped={false} />
         </mesh>
-        <mesh position={[-0.65, 0.4, 2.06]}><boxGeometry args={[0.4, 0.18, 0.04]} /><meshBasicMaterial color="#fef9c3" /></mesh>
-        <mesh position={[0.65, 0.4, 2.06]}><boxGeometry args={[0.4, 0.18, 0.04]} /><meshBasicMaterial color="#fef9c3" /></mesh>
-        <mesh position={[-0.65, 0.42, -2.06]}><boxGeometry args={[0.38, 0.16, 0.04]} /><meshBasicMaterial color="#ef4444" /></mesh>
-        <mesh position={[0.65, 0.42, -2.06]}><boxGeometry args={[0.38, 0.16, 0.04]} /><meshBasicMaterial color="#ef4444" /></mesh>
+        {/* Faróis */}
+        <mesh position={[-0.65, 0.42, 2.06]}>
+          <boxGeometry args={[0.42, 0.16, 0.05]} />
+          <meshStandardMaterial color="#fef9c3" emissive="#fde68a" emissiveIntensity={2.6} toneMapped={false} />
+        </mesh>
+        <mesh position={[0.65, 0.42, 2.06]}>
+          <boxGeometry args={[0.42, 0.16, 0.05]} />
+          <meshStandardMaterial color="#fef9c3" emissive="#fde68a" emissiveIntensity={2.6} toneMapped={false} />
+        </mesh>
+        {/* Faróis traseiros */}
+        <mesh position={[-0.65, 0.44, -2.06]}>
+          <boxGeometry args={[0.4, 0.16, 0.05]} />
+          <meshStandardMaterial color="#ef4444" emissive="#dc2626" emissiveIntensity={1.6} toneMapped={false} />
+        </mesh>
+        <mesh position={[0.65, 0.44, -2.06]}>
+          <boxGeometry args={[0.4, 0.16, 0.05]} />
+          <meshStandardMaterial color="#ef4444" emissive="#dc2626" emissiveIntensity={1.6} toneMapped={false} />
+        </mesh>
+        {/* Rodas com jante e raios — rodam e as da frente viram */}
         {[[-0.95, 1.25], [0.95, 1.25], [-0.95, -1.25], [0.95, -1.25]].map(([wx, wz], wi) => (
-          <mesh key={wi} castShadow position={[wx, 0.22, wz]} rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[0.28, 0.28, 0.22, 12]} />
-            <meshStandardMaterial color="#1e293b" metalness={0.3} roughness={0.7} />
+          <group
+            key={wi}
+            position={[wx, 0.22, wz]}
+            ref={(el) => {
+              carWheelPivots.current[wi] = el;
+            }}
+          >
+            <group
+              ref={(el) => {
+                carWheelSpins.current[wi] = el;
+              }}
+            >
+              <mesh castShadow rotation={[0, 0, Math.PI / 2]}>
+                <cylinderGeometry args={[0.28, 0.28, 0.24, 16]} />
+                <meshStandardMaterial color="#0f172a" metalness={0.25} roughness={0.82} />
+              </mesh>
+              <mesh rotation={[0, 0, Math.PI / 2]}>
+                <cylinderGeometry args={[0.155, 0.155, 0.25, 10]} />
+                <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.14} />
+              </mesh>
+              {[0, Math.PI / 2].map((rot, si) => (
+                <mesh key={`pspoke-${si}`} rotation={[rot, 0, 0]}>
+                  <boxGeometry args={[0.26, 0.5, 0.035]} />
+                  <meshStandardMaterial color="#94a3b8" metalness={0.8} roughness={0.25} />
+                </mesh>
+              ))}
+            </group>
+          </group>
+        ))}
+        {/* Difusor + escapes */}
+        <mesh position={[0, 0.16, -2.02]}>
+          <boxGeometry args={[1.5, 0.09, 0.2]} />
+          <meshStandardMaterial color="#0f172a" metalness={0.5} roughness={0.5} />
+        </mesh>
+        {[-1, 1].map((side) => (
+          <mesh key={`pex-${side}`} position={[side * 0.55, 0.2, -2.12]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.05, 0.05, 0.18, 8]} />
+            <meshStandardMaterial color="#94a3b8" metalness={0.95} roughness={0.15} />
           </mesh>
         ))}
+        {/* Spoiler nos desportivos */}
+        {worldBus.ownedCar?.kind?.includes('sport') && (
+          <>
+            <mesh castShadow position={[0, 0.92, -1.92]}>
+              <boxGeometry args={[1.5, 0.05, 0.3]} />
+              <meshStandardMaterial color="#0f172a" metalness={0.55} roughness={0.4} />
+            </mesh>
+            {[-1, 1].map((side) => (
+              <mesh key={`pstrut-${side}`} position={[side * 0.55, 0.84, -1.92]}>
+                <boxGeometry args={[0.04, 0.16, 0.16]} />
+                <meshStandardMaterial color="#0f172a" />
+              </mesh>
+            ))}
+          </>
+        )}
         {/* Detalhes premium */}
         <mesh position={[0, 0.3, 2.08]}>
           <boxGeometry args={[0.98, 0.16, 0.04]} />

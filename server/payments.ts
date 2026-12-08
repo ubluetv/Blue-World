@@ -1,27 +1,50 @@
 /**
  * payments — Motor de pagamentos do Blue World (lado do servidor).
  *
- * Métodos suportados:
- *   • paypal     → PayPal (IPN/webhook + e-mail de confirmação para a carteira)
- *   • bank       → Transferência bancária (referência + confirmação manual)
- *   • blueworld  → Blue World Pay (M-Pesa / e-Mola — QR / USSD push)
+ * Regras:
+ *   • Depósitos: PayPal (Checkout), transferência bancária (referência) e
+ *     Blue World Pay (M-Pesa / e-Mola). Os BC só entram na carteira quando o
+ *     pagamento é confirmado — nunca por ação do cliente.
+ *   • Saques: PayPal Payouts (quando ativado) ou transferência bancária com
+ *     aprovação manual. O saldo é debitado no momento do pedido e devolvido
+ *     se o pedido for rejeitado.
+ *   • Tudo é persistido em SQLite (payment_orders / payout_requests), para
+ *     sobreviver a reinícios e permitir auditoria.
  *
- * Ao receber confirmação, os Blue Coins são creditados na carteira do cidadão
- * e o utilizador recebe um e-mail com o resumo da carteira.
+ * Endpoints montados em server.ts:
+ *   POST /api/payments/create
+ *   POST /api/payments/paypal/capture
+ *   POST /api/payments/paypal/webhook
+ *   POST /api/payments/confirm          (admin)
+ *   GET  /api/payments/status/:reference
+ *   GET  /api/payments/me               (auth)
+ *   GET  /api/payments/list             (admin)
+ *   GET  /api/payments/emails           (admin)
+ *   POST /api/payouts/request           (auth)
+ *   GET  /api/payouts/me                (auth)
+ *   GET  /api/payouts/list              (admin)
+ *   POST /api/payouts/:id/approve       (admin)
+ *   POST /api/payouts/:id/reject        (admin)
  */
-
 import type { Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
+import { getDb, creditWallet, debitWallet, ensureWallet, getWallet } from './worldStore';
+import { requireAuth, updateUserGame, userFromRequest } from './auth';
 
 // ---------- Configuração ----------
 const BLUE_COINS_PER_MT = 10;
 const EXCHANGE_FEE = 0.05;
 const MIN_DEPOSIT_MT = 20;
+const MIN_PAYOUT_BC = 20 * BLUE_COINS_PER_MT;
 
 const PAYPAL_CLIENT_ID = process.env.PAYPAL_CLIENT_ID || '';
 const PAYPAL_SECRET = process.env.PAYPAL_SECRET || '';
 const PAYPAL_ENV = process.env.PAYPAL_ENV || 'sandbox';
 const PAYPAL_WEBHOOK_ID = process.env.PAYPAL_WEBHOOK_ID || '';
+const PAYPAL_PAYOUTS_ENABLED = process.env.PAYPAL_PAYOUTS_ENABLED === 'true';
+/** Quantos MT valem 1 unidade da moeda PayPal (USD por omissão). */
+const MT_PER_PAYPAL_UNIT = Math.max(0.01, Number(process.env.MT_PER_USD) || 63.9);
+const PAYPAL_CURRENCY = (process.env.PAYPAL_CURRENCY || 'USD').toUpperCase();
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
 const MAIL_FROM = process.env.MAIL_FROM || 'Blue World <no-reply@blueworld.game>';
@@ -33,8 +56,18 @@ const BANK_DETAILS = {
   swift: process.env.BANK_SWIFT || 'BLUEWMOM',
 };
 
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
+const ADMIN_EMAILS = new Set(
+  String(process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean)
+);
+
 export type PaymentMethod = 'paypal' | 'bank' | 'blueworld';
-export type PaymentStatus = 'pending' | 'completed' | 'failed' | 'expired';
+export type PaymentStatus = 'pending' | 'pending_review' | 'completed' | 'failed' | 'expired' | 'refunded';
+export type PayoutMethod = 'paypal' | 'bank';
+export type PayoutStatus = 'pending' | 'processing' | 'paid' | 'rejected' | 'failed';
 
 export type PaymentOrder = {
   id: string;
@@ -48,25 +81,284 @@ export type PaymentOrder = {
   amountBC: number;
   status: PaymentStatus;
   reference: string;
-  createdAt: number;
-  confirmedAt?: number;
-  emailSent?: boolean;
-  providerData?: any;
+  providerOrderId: string | null;
+  providerData: any;
+  createdAt: string;
+  confirmedAt: string | null;
+  emailSent: boolean;
 };
 
-/** Carteiras em memória (substituir por Firestore em produção) */
-const orders = new Map<string, PaymentOrder>();
+export type PayoutRequest = {
+  id: string;
+  userId: string;
+  citizenId: string;
+  email: string;
+  method: PayoutMethod;
+  amountBC: number;
+  amountMT: number;
+  feeMT: number;
+  netMT: number;
+  status: PayoutStatus;
+  reference: string;
+  destination: string;
+  holder: string;
+  bankName: string;
+  providerBatchId: string | null;
+  note: string;
+  createdAt: string;
+  processedAt: string | null;
+};
+
+// ---------- Schema ----------
+let schemaReady = false;
+
+function ensureSchema() {
+  if (schemaReady) return;
+  const db = getDb();
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS payment_orders (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      citizen_id TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL,
+      method TEXT NOT NULL,
+      amount_mt REAL NOT NULL,
+      fee_mt REAL NOT NULL,
+      net_mt REAL NOT NULL,
+      amount_bc INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      reference TEXT NOT NULL UNIQUE,
+      provider_order_id TEXT,
+      provider_data TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL,
+      confirmed_at TEXT,
+      email_sent INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_payment_orders_user ON payment_orders(user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_payment_orders_status ON payment_orders(status, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS payout_requests (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      citizen_id TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
+      method TEXT NOT NULL,
+      amount_bc INTEGER NOT NULL,
+      amount_mt REAL NOT NULL,
+      fee_mt REAL NOT NULL,
+      net_mt REAL NOT NULL,
+      status TEXT NOT NULL,
+      reference TEXT NOT NULL UNIQUE,
+      destination TEXT NOT NULL DEFAULT '',
+      holder TEXT NOT NULL DEFAULT '',
+      bank_name TEXT NOT NULL DEFAULT '',
+      provider_batch_id TEXT,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      processed_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_payout_requests_user ON payout_requests(user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_payout_requests_status ON payout_requests(status, created_at DESC);
+  `);
+  schemaReady = true;
+}
 
 // ---------- Utilitários ----------
 export function mtToBC(amountMT: number): number {
   return Math.round(amountMT * BLUE_COINS_PER_MT * (1 - EXCHANGE_FEE));
 }
 
-/**
- * Envia e-mail (transporte plugável).
- * Usa a API do Resend se RESEND_API_KEY existir; caso contrário regista o
- * conteúdo no console e guarda-o para inspeção em /api/payments/emails.
- */
+export function bcToMT(amountBC: number): number {
+  return (Math.max(0, amountBC) / BLUE_COINS_PER_MT) * (1 - EXCHANGE_FEE);
+}
+
+function num(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function bool(value: unknown): boolean {
+  return value === 1 || value === true || value === '1';
+}
+
+function rowToOrder(row: any): PaymentOrder {
+  let providerData: any = {};
+  try {
+    providerData = row.provider_data ? JSON.parse(row.provider_data) : {};
+  } catch {}
+  return {
+    id: String(row.id),
+    userId: String(row.user_id || ''),
+    citizenId: String(row.citizen_id || ''),
+    email: String(row.email || ''),
+    method: row.method as PaymentMethod,
+    amountMT: num(row.amount_mt),
+    feeMT: num(row.fee_mt),
+    netMT: num(row.net_mt),
+    amountBC: Math.round(num(row.amount_bc)),
+    status: row.status as PaymentStatus,
+    reference: String(row.reference),
+    providerOrderId: row.provider_order_id ? String(row.provider_order_id) : null,
+    providerData,
+    createdAt: String(row.created_at),
+    confirmedAt: row.confirmed_at ? String(row.confirmed_at) : null,
+    emailSent: bool(row.email_sent),
+  };
+}
+
+function rowToPayout(row: any): PayoutRequest {
+  return {
+    id: String(row.id),
+    userId: String(row.user_id || ''),
+    citizenId: String(row.citizen_id || ''),
+    email: String(row.email || ''),
+    method: row.method as PayoutMethod,
+    amountBC: Math.round(num(row.amount_bc)),
+    amountMT: num(row.amount_mt),
+    feeMT: num(row.fee_mt),
+    netMT: num(row.net_mt),
+    status: row.status as PayoutStatus,
+    reference: String(row.reference),
+    destination: String(row.destination || ''),
+    holder: String(row.holder || ''),
+    bankName: String(row.bank_name || ''),
+    providerBatchId: row.provider_batch_id ? String(row.provider_batch_id) : null,
+    note: String(row.note || ''),
+    createdAt: String(row.created_at),
+    processedAt: row.processed_at ? String(row.processed_at) : null,
+  };
+}
+
+function findOrderByReference(reference: string): PaymentOrder | null {
+  ensureSchema();
+  const row = getDb().prepare('SELECT * FROM payment_orders WHERE reference = ?').get(reference) as any;
+  return row ? rowToOrder(row) : null;
+}
+
+function findOrderById(id: string): PaymentOrder | null {
+  ensureSchema();
+  const row = getDb().prepare('SELECT * FROM payment_orders WHERE id = ?').get(id) as any;
+  return row ? rowToOrder(row) : null;
+}
+
+function findOrderByProviderId(providerOrderId: string): PaymentOrder | null {
+  ensureSchema();
+  const row = getDb()
+    .prepare('SELECT * FROM payment_orders WHERE provider_order_id = ? ORDER BY created_at DESC LIMIT 1')
+    .get(providerOrderId) as any;
+  return row ? rowToOrder(row) : null;
+}
+
+function findPayoutById(id: string): PayoutRequest | null {
+  ensureSchema();
+  const row = getDb().prepare('SELECT * FROM payout_requests WHERE id = ?').get(id) as any;
+  return row ? rowToPayout(row) : null;
+}
+
+function saveOrder(order: PaymentOrder) {
+  ensureSchema();
+  getDb()
+    .prepare(`
+      UPDATE payment_orders SET
+        status = ?, provider_order_id = ?, provider_data = ?, confirmed_at = ?, email_sent = ?
+      WHERE id = ?
+    `)
+    .run(
+      order.status,
+      order.providerOrderId,
+      JSON.stringify(order.providerData || {}),
+      order.confirmedAt,
+      order.emailSent ? 1 : 0,
+      order.id
+    );
+}
+
+function savePayout(payout: PayoutRequest) {
+  ensureSchema();
+  getDb()
+    .prepare(`
+      UPDATE payout_requests SET
+        status = ?, provider_batch_id = ?, processed_at = ?, note = ?
+      WHERE id = ?
+    `)
+    .run(payout.status, payout.providerBatchId, payout.processedAt, payout.note, payout.id);
+}
+
+function publicProvider(order: PaymentOrder) {
+  const data = order.providerData || {};
+  return {
+    approveUrl: data.approveUrl,
+    payUrl: data.payUrl,
+    bank: data.bank,
+    instructions: data.instructions,
+    wallets: data.wallets,
+    paypalOrderId: data.paypalOrderId,
+    amountUSD: data.amountUSD,
+    currency: data.currency,
+    simulated: false,
+  };
+}
+
+function publicOrder(order: PaymentOrder) {
+  return {
+    id: order.id,
+    reference: order.reference,
+    method: order.method,
+    amountMT: order.amountMT,
+    feeMT: order.feeMT,
+    netMT: order.netMT,
+    amountBC: order.amountBC,
+    status: order.status,
+    createdAt: order.createdAt,
+    confirmedAt: order.confirmedAt,
+    emailSent: order.emailSent,
+    email: order.email,
+    ...publicProvider(order),
+  };
+}
+
+function publicPayout(payout: PayoutRequest) {
+  return {
+    id: payout.id,
+    reference: payout.reference,
+    method: payout.method,
+    amountBC: payout.amountBC,
+    amountMT: payout.amountMT,
+    feeMT: payout.feeMT,
+    netMT: payout.netMT,
+    status: payout.status,
+    destination: payout.destination,
+    holder: payout.holder,
+    bankName: payout.bankName,
+    providerBatchId: payout.providerBatchId,
+    note: payout.note,
+    createdAt: payout.createdAt,
+    processedAt: payout.processedAt,
+  };
+}
+
+/** Admin: token no header `x-admin-token`/`Authorization: Admin …` ou email autorizado. */
+function isAdmin(req: Request): boolean {
+  const headerToken = String(req.headers['x-admin-token'] || '');
+  const auth = String(req.headers.authorization || '');
+  if (ADMIN_TOKEN && (headerToken === ADMIN_TOKEN || auth === `Admin ${ADMIN_TOKEN}`)) return true;
+  const user = userFromRequest(req);
+  if (user && ADMIN_EMAILS.has(user.email)) return true;
+  // Em desenvolvimento local, permite aprovar para testar o fluxo.
+  if (!ADMIN_TOKEN && ADMIN_EMAILS.size === 0 && process.env.NODE_ENV !== 'production') {
+    const ip = req.ip || '';
+    return ip.includes('127.0.0.1') || ip.includes('::1') || ip.includes('localhost');
+  }
+  return false;
+}
+
+function requireAdmin(req: Request, res: Response): boolean {
+  if (isAdmin(req)) return true;
+  res.status(403).json({ error: 'Acesso reservado à administração.', code: 'admin_required' });
+  return false;
+}
+
+// ---------- E-mail ----------
 const outbox: { to: string; subject: string; html: string; ts: number }[] = [];
 
 export async function sendEmail(to: string, subject: string, html: string): Promise<boolean> {
@@ -95,13 +387,11 @@ export async function sendEmail(to: string, subject: string, html: string): Prom
     }
   }
 
-  // Sem chave de e-mail: fica em memória (visível no painel admin)
   outbox.push({ to, subject, html, ts: Date.now() });
   console.log(`[MAIL OUTBOX] → ${to} :: ${subject}`);
   return true;
 }
 
-/** Template do e-mail de confirmação da carteira Blue World */
 function walletEmail(order: PaymentOrder, newBalanceBC: number): string {
   const d = new Date(order.createdAt).toLocaleString('pt-PT');
   return `
@@ -144,7 +434,7 @@ function walletEmail(order: PaymentOrder, newBalanceBC: number): string {
       </a>
     </div>
     <div style="padding:16px 28px;background:#0b1220;font-size:11px;color:#64748b;text-align:center">
-      Blue World · MMO & Simulador Econômico e Social · Este e-mail não pode ser respondido.
+      Blue World · MMO &amp; Mundo Económico e Social · Este e-mail não pode ser respondido.
     </div>
   </div>
 </body>
@@ -152,11 +442,14 @@ function walletEmail(order: PaymentOrder, newBalanceBC: number): string {
 }
 
 // ---------- PayPal ----------
+function paypalBase() {
+  return PAYPAL_ENV === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
+}
+
 async function paypalAccessToken(): Promise<string | null> {
   if (!PAYPAL_CLIENT_ID || !PAYPAL_SECRET) return null;
-  const base = PAYPAL_ENV === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
   try {
-    const r = await fetch(`${base}/v1/oauth2/token`, {
+    const r = await fetch(`${paypalBase()}/v1/oauth2/token`, {
       method: 'POST',
       headers: {
         Authorization: `Basic ${Buffer.from(`${PAYPAL_CLIENT_ID}:${PAYPAL_SECRET}`).toString('base64')}`,
@@ -164,29 +457,248 @@ async function paypalAccessToken(): Promise<string | null> {
       },
       body: 'grant_type=client_credentials',
     });
-    if (!r.ok) return null;
+    if (!r.ok) {
+      console.warn('[paypal] token falhou:', r.status);
+      return null;
+    }
     const d: any = await r.json();
     return d.access_token || null;
-  } catch {
+  } catch (err: any) {
+    console.warn('[paypal] token erro:', err?.message);
     return null;
   }
 }
 
-// ---------- Rotas ----------
+function paypalAmountFromMT(amountMT: number) {
+  const value = Math.max(0.01, amountMT / MT_PER_PAYPAL_UNIT);
+  return { currency: PAYPAL_CURRENCY, value: value.toFixed(2), mtPerUnit: MT_PER_PAYPAL_UNIT };
+}
 
-/** Cria uma ordem de depósito */
+async function paypalCreateOrder(order: PaymentOrder, token: string) {
+  const amount = paypalAmountFromMT(order.amountMT);
+  const appUrl = process.env.APP_URL || 'http://localhost:3000';
+  const r = await fetch(`${paypalBase()}/v2/checkout/orders`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'PayPal-Request-Id': order.id,
+    },
+    body: JSON.stringify({
+      intent: 'CAPTURE',
+      purchase_units: [
+        {
+          reference_id: order.id,
+          custom_id: order.id,
+          description: `Blue World — ${order.amountBC} Blue Coins`,
+          amount: { currency_code: amount.currency, value: amount.value },
+        },
+      ],
+      application_context: {
+        brand_name: 'Blue World',
+        user_action: 'PAY_NOW',
+        return_url: `${appUrl}/?paypal=success&ref=${encodeURIComponent(order.reference)}`,
+        cancel_url: `${appUrl}/?paypal=cancel&ref=${encodeURIComponent(order.reference)}`,
+      },
+    }),
+  });
+  const data: any = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    console.warn('[paypal] criar ordem falhou:', data?.message || r.status);
+    return null;
+  }
+  return {
+    id: data?.id as string | undefined,
+    status: data?.status as string | undefined,
+    approveUrl: data?.links?.find((l: any) => l.rel === 'approve')?.href as string | undefined,
+    amountUSD: Number(amount.value),
+    currency: amount.currency,
+  };
+}
+
+async function paypalCaptureOrder(paypalOrderId: string, token: string) {
+  const r = await fetch(`${paypalBase()}/v2/checkout/orders/${encodeURIComponent(paypalOrderId)}/capture`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'PayPal-Request-Id': `capture-${paypalOrderId}`,
+    },
+  });
+  const data: any = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    console.warn('[paypal] captura falhou:', data?.message || r.status);
+    return { ok: false, status: data?.status || 'FAILED', data };
+  }
+  return { ok: true, status: data?.status || 'COMPLETED', data };
+}
+
+async function paypalPayout(payout: PayoutRequest, token: string) {
+  const value = (payout.netMT / MT_PER_PAYPAL_UNIT).toFixed(2);
+  const body = {
+    sender_batch_header: {
+      sender_batch_id: payout.reference,
+      email_subject: 'Blue World — o teu saque foi processado',
+      email_message: `Enviámos ${payout.netMT.toFixed(2)} MT em Blue Coins convertidos para a tua conta PayPal.`,
+    },
+    items: [
+      {
+        recipient_type: 'EMAIL',
+        amount: { value, currency: PAYPAL_CURRENCY },
+        receiver: payout.destination,
+        note: `Blue World saque ${payout.reference}`,
+        sender_item_id: payout.id,
+      },
+    ],
+  };
+  const r = await fetch(`${paypalBase()}/v1/payments/payouts`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const data: any = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    console.warn('[paypal] payout falhou:', data?.message || r.status);
+    return { ok: false, batchId: null, data };
+  }
+  return { ok: true, batchId: data?.batch_header?.payout_batch_id || null, data };
+}
+
+async function verifyPaypalWebhook(req: Request): Promise<boolean> {
+  if (!PAYPAL_WEBHOOK_ID) {
+    console.warn('[paypal] PAYPAL_WEBHOOK_ID ausente — webhook aceite sem verificação de assinatura.');
+    return true;
+  }
+  const token = await paypalAccessToken();
+  if (!token) return false;
+  try {
+    const r = await fetch(`${paypalBase()}/v1/notifications/verify-webhook-signature`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        auth_algo: req.headers['paypal-auth-algo'],
+        cert_url: req.headers['paypal-cert-url'],
+        transmission_id: req.headers['paypal-transmission-id'],
+        transmission_sig: req.headers['paypal-transmission-sig'],
+        transmission_time: req.headers['paypal-transmission-time'],
+        webhook_id: PAYPAL_WEBHOOK_ID,
+        webhook_event: req.body,
+      }),
+    });
+    const data: any = await r.json().catch(() => ({}));
+    return data?.verification_status === 'SUCCESS';
+  } catch (err: any) {
+    console.warn('[paypal] verificação de webhook erro:', err?.message);
+    return false;
+  }
+}
+
+// ---------- Crédito / débito ----------
+/**
+ * Credita uma ordem exatamente uma vez. Usa transação SQLite para que o
+ * estado da ordem e o saldo mudem juntos.
+ */
+async function creditOrder(order: PaymentOrder, providerData?: any): Promise<PaymentOrder> {
+  ensureSchema();
+  const db = getDb();
+  db.exec('BEGIN IMMEDIATE');
+  let current: PaymentOrder | null = null;
+  try {
+    const row = db.prepare('SELECT * FROM payment_orders WHERE id = ?').get(order.id) as any;
+    if (!row) {
+      db.exec('ROLLBACK');
+      return order;
+    }
+    current = rowToOrder(row);
+    if (current.status === 'completed') {
+      db.exec('ROLLBACK');
+      return current;
+    }
+
+    const wallet = creditWallet(current.userId, current.citizenId, current.amountBC);
+    const now = new Date().toISOString();
+    const mergedProvider = { ...(current.providerData || {}), ...(providerData ? { provider: providerData } : {}) };
+    db.prepare(`
+      UPDATE payment_orders SET status = 'completed', confirmed_at = ?, provider_data = ?
+      WHERE id = ? AND status != 'completed'
+    `).run(now, JSON.stringify(mergedProvider), current.id);
+    db.exec('COMMIT');
+
+    current = { ...current, status: 'completed', confirmedAt: now, providerData: mergedProvider };
+
+    try {
+      updateUserGame(current.userId, {
+        blueCoins: Math.round(wallet.blueCoins),
+        reputation: Math.round(wallet.reputation),
+      });
+    } catch (err) {
+      console.warn('[payments] atualizar conta:', (err as Error)?.message);
+    }
+
+    const sent = await sendEmail(
+      current.email,
+      `✅ Blue World — ${current.amountBC.toLocaleString('pt-PT')} Blue Coins creditados`,
+      walletEmail(current, wallet.blueCoins)
+    );
+    current.emailSent = sent;
+    saveOrder(current);
+    console.log(
+      `[PAGAMENTO] ${current.reference} confirmado: ${current.amountMT} MT → ${current.amountBC} BC (${current.method})`
+    );
+    return current;
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {}
+    console.error('[payments] creditOrder falhou:', (err as Error)?.message);
+    return current || order;
+  }
+}
+
+async function refundPayout(payout: PayoutRequest, reason: string): Promise<PayoutRequest> {
+  if (payout.status === 'rejected' || payout.status === 'paid') return payout;
+  try {
+    const wallet = creditWallet(payout.userId, payout.citizenId, payout.amountBC);
+    try {
+      updateUserGame(payout.userId, {
+        blueCoins: Math.round(wallet.blueCoins),
+        reputation: Math.round(wallet.reputation),
+      });
+    } catch {}
+    payout.status = 'rejected';
+    payout.processedAt = new Date().toISOString();
+    payout.note = reason;
+    savePayout(payout);
+    console.log(`[SAQUE] ${payout.reference} rejeitado e reembolsado (${payout.amountBC} BC).`);
+  } catch (err) {
+    console.error('[payouts] reembolso falhou:', (err as Error)?.message);
+  }
+  return payout;
+}
+
+// ---------- Rotas de depósito ----------
+
+/** Cria uma ordem de depósito. Requer sessão para creditar a carteira certa. */
 export async function createPayment(req: Request, res: Response) {
-  const { userId = 'anon', citizenId = 'BW-NEW-CITIZEN', email = '', method = 'blueworld', amountMT } = req.body || {};
-
-  const amt = Number(amountMT);
-  if (!Number.isFinite(amt) || amt < MIN_DEPOSIT_MT) {
-    return res.status(400).json({
-      error: `Depósito mínimo: ${MIN_DEPOSIT_MT} MT`,
-      min: MIN_DEPOSIT_MT,
+  ensureSchema();
+  const authUser = userFromRequest(req);
+  if (!authUser) {
+    return res.status(401).json({
+      error: 'Entra na tua conta Blue World para depositar. Assim os Blue Coins ficam na tua carteira.',
+      code: 'auth_required',
     });
   }
-  if (!email || !/^\S+@\S+\.\S+$/.test(email)) {
-    return res.status(400).json({ error: 'Email válido é obrigatório para receber a carteira.' });
+
+  const { method = 'blueworld', amountMT } = req.body || {};
+  const amt = Number(amountMT);
+  if (!Number.isFinite(amt) || amt < MIN_DEPOSIT_MT) {
+    return res.status(400).json({ error: `Depósito mínimo: ${MIN_DEPOSIT_MT} MT`, min: MIN_DEPOSIT_MT });
+  }
+  if (amt > 1_000_000) {
+    return res.status(400).json({ error: 'Depósito máximo: 1.000.000 MT por operação.' });
   }
   const m = (['paypal', 'bank', 'blueworld'] as PaymentMethod[]).includes(method)
     ? (method as PaymentMethod)
@@ -196,226 +708,453 @@ export async function createPayment(req: Request, res: Response) {
   const netMT = amt - feeMT;
   const amountBC = mtToBC(amt);
   const reference = `BW-${Date.now().toString(36).toUpperCase()}-${randomUUID().slice(0, 6).toUpperCase()}`;
+  const now = new Date().toISOString();
+
+  let status: PaymentStatus = m === 'paypal' ? 'pending' : 'pending_review';
+  let providerData: any = {};
+
+  if (m === 'bank') {
+    providerData = {
+      bank: BANK_DETAILS,
+      instructions: `Indique a referência ${reference} no descritivo da transferência. O depósito é confirmado pela administração após validação.`,
+    };
+  }
+
+  if (m === 'blueworld') {
+    providerData = {
+      payUrl: `${BLUEWORLD_PAY_URL}/checkout?ref=${encodeURIComponent(reference)}&amt=${amt.toFixed(2)}&email=${encodeURIComponent(authUser.email)}`,
+      wallets: [
+        { id: 'mpesa', label: 'M-Pesa', hint: '84 / 85 xxx xxxx' },
+        { id: 'emola', label: 'e-Mola', hint: '86 / 87 xxx xxxx' },
+      ],
+      instructions: 'Confirma o pagamento na tua carteira móvel. A administração valida e credita os BC.',
+    };
+  }
 
   const order: PaymentOrder = {
     id: randomUUID(),
-    userId,
-    citizenId,
-    email,
+    userId: authUser.id,
+    citizenId: authUser.citizenId,
+    email: authUser.email,
     method: m,
     amountMT: amt,
     feeMT,
     netMT,
     amountBC,
-    status: 'pending',
+    status,
     reference,
-    createdAt: Date.now(),
+    providerOrderId: null,
+    providerData,
+    createdAt: now,
+    confirmedAt: null,
+    emailSent: false,
   };
-  orders.set(order.id, order);
 
-  // ---- PayPal: cria a ordem na API do PayPal ----
   if (m === 'paypal') {
     const token = await paypalAccessToken();
-    if (token) {
-      const base = PAYPAL_ENV === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
-      try {
-        const r = await fetch(`${base}/v2/checkout/orders`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-            'PayPal-Request-Id': order.id,
-          },
-          body: JSON.stringify({
-            intent: 'CAPTURE',
-            purchase_units: [
-              {
-                reference_id: order.id,
-                custom_id: order.id,
-                description: `Blue World — ${amountBC} Blue Coins`,
-                amount: { currency_code: 'USD', value: amt.toFixed(2) },
-              },
-            ],
-            application_context: {
-              brand_name: 'Blue World',
-              user_action: 'PAY_NOW',
-              return_url: `${process.env.APP_URL || 'http://localhost:3000'}/?paypal=success&ref=${order.reference}`,
-              cancel_url: `${process.env.APP_URL || 'http://localhost:3000'}/?paypal=cancel`,
-            },
-          }),
-        });
-        const d: any = await r.json();
-        order.providerData = { paypalOrderId: d?.id, status: d?.status };
-        const approve = d?.links?.find((l: any) => l.rel === 'approve')?.href;
-        if (approve) order.providerData.approveUrl = approve;
-      } catch (e: any) {
-        console.warn('PayPal order falhou:', e?.message);
-      }
-    } else {
-      console.warn('PayPal sem credenciais — a usar modo de simulação.');
-      order.providerData = {
-        simulated: true,
-        approveUrl: `${process.env.APP_URL || 'http://localhost:3000'}/?paypal=sim&ref=${order.reference}`,
-      };
+    if (!token) {
+      return res.status(503).json({
+        error: 'PayPal ainda não está configurado neste servidor. Usa transferência bancária ou Blue World Pay.',
+        code: 'paypal_unavailable',
+      });
     }
-  }
-
-  // ---- Banco: dados para transferência manual ----
-  if (m === 'bank') {
-    order.providerData = { bank: BANK_DETAILS, instructions: `Indique a referência ${order.reference} no descritivo da transferência.` };
-  }
-
-  // ---- Blue World Pay (M-Pesa / e-Mola) ----
-  if (m === 'blueworld') {
+    const created = await paypalCreateOrder(order, token);
+    if (!created?.id || !created.approveUrl) {
+      return res.status(502).json({
+        error: 'O PayPal não respondeu. Tenta novamente ou usa outro método.',
+        code: 'paypal_create_failed',
+      });
+    }
+    order.providerOrderId = created.id;
     order.providerData = {
-      payUrl: `${BLUEWORLD_PAY_URL}/checkout?ref=${order.reference}&amt=${amt.toFixed(2)}&email=${encodeURIComponent(email)}`,
-      wallets: [
-        { id: 'mpesa', label: 'M-Pesa', hint: '84 / 85 xxx xxxx' },
-        { id: 'emola', label: 'e-Mola', hint: '86 / 87 xxx xxxx' },
-      ],
+      ...order.providerData,
+      paypalOrderId: created.id,
+      approveUrl: created.approveUrl,
+      amountUSD: created.amountUSD,
+      currency: created.currency,
     };
   }
 
-  return res.json({
-    ok: true,
-    order: {
-      id: order.id,
-      reference: order.reference,
-      method: order.method,
-      amountMT: order.amountMT,
-      feeMT: order.feeMT,
-      amountBC: order.amountBC,
-      status: order.status,
-      email: order.email,
-      ...order.providerData,
-    },
-  });
+  getDb()
+    .prepare(`
+      INSERT INTO payment_orders
+        (id, user_id, citizen_id, email, method, amount_mt, fee_mt, net_mt, amount_bc,
+         status, reference, provider_order_id, provider_data, created_at, confirmed_at, email_sent)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0)
+    `)
+    .run(
+      order.id,
+      order.userId,
+      order.citizenId,
+      order.email,
+      order.method,
+      order.amountMT,
+      order.feeMT,
+      order.netMT,
+      order.amountBC,
+      order.status,
+      order.reference,
+      order.providerOrderId,
+      JSON.stringify(order.providerData)
+    );
+
+  return res.json({ ok: true, order: publicOrder(order) });
 }
 
-/**
- * Webhook do PayPal (IPN v1 / Webhook v2).
- * Recebe a notificação, credita BC e envia o e-mail da carteira.
- */
+/** Captura uma ordem PayPal aprovada (botão "Já paguei" / return_url). */
+export async function capturePayment(req: Request, res: Response) {
+  const authUser = userFromRequest(req);
+  if (!authUser) return res.status(401).json({ error: 'Sessão necessária.', code: 'auth_required' });
+  const reference = String(req.body?.reference || req.query?.reference || '');
+  if (!reference) return res.status(400).json({ error: 'reference em falta.' });
+  const order = findOrderByReference(reference);
+  if (!order) return res.status(404).json({ error: 'Referência não encontrada.' });
+  if (order.userId !== authUser.id && !isAdmin(req)) {
+    return res.status(403).json({ error: 'Esta ordem pertence a outra conta.' });
+  }
+  if (order.status === 'completed') {
+    return res.json({ ok: true, alreadyCompleted: true, order: publicOrder(order) });
+  }
+  if (order.method !== 'paypal' || !order.providerOrderId) {
+    return res.status(400).json({ error: 'Esta ordem não é um pagamento PayPal.' });
+  }
+  const token = await paypalAccessToken();
+  if (!token) return res.status(503).json({ error: 'PayPal indisponível neste servidor.' });
+
+  const captured = await paypalCaptureOrder(order.providerOrderId, token);
+  if (!captured.ok || captured.status !== 'COMPLETED') {
+    if (captured.data?.details?.[0]?.issue === 'ORDER_ALREADY_CAPTURED') {
+      const completed = await creditOrder(order, { alreadyCaptured: true });
+      return res.json({ ok: true, order: publicOrder(completed) });
+    }
+    return res.status(402).json({
+      error: 'O PayPal ainda não confirmou o pagamento. Tenta novamente dentro de instantes.',
+      code: 'capture_failed',
+      status: captured.status,
+    });
+  }
+
+  const completed = await creditOrder(order, captured.data);
+  return res.json({ ok: true, order: publicOrder(completed) });
+}
+
+/** Webhook PayPal v2 (e IPN legado). */
 export async function paypalWebhook(req: Request, res: Response) {
   try {
+    if (!(await verifyPaypalWebhook(req))) {
+      return res.status(400).json({ error: 'assinatura inválida' });
+    }
     const body = req.body || {};
-    // Formato Webhook v2 (JSON)
-    const eventType = body.event_type || body.eventType;
+    const eventType = String(body.event_type || body.eventType || '');
     const resource = body.resource || body;
 
-    const orderId: string | undefined =
-      resource?.custom_id || resource?.purchase_units?.[0]?.custom_id || resource?.invoice_id;
-    const payerEmail: string | undefined = resource?.payer?.email_address || resource?.payer_email;
-
-    // Formato IPN v1 (form-urlencoded)
-    if (!orderId && typeof body.payment_status === 'string') {
-      const ref = body.item_number || body.invoice || body.custom;
-      const found = [...orders.values()].find((o) => o.reference === ref);
-      if (found) {
-        await creditOrder(found.id, payerEmail || found.email, body);
-        return res.status(200).send('IPN received');
+    // IPN legado
+    if (!eventType && typeof body.payment_status === 'string') {
+      const ref = String(body.item_number || body.invoice || body.custom || '');
+      const order = ref ? findOrderByReference(ref) : null;
+      if (order && String(body.payment_status).toLowerCase() === 'completed') {
+        await creditOrder(order, { ipn: body });
       }
+      return res.status(200).send('IPN received');
     }
 
-    if (!orderId) {
-      console.warn('Webhook PayPal sem order id:', eventType);
-      return res.status(200).json({ ok: true, ignored: true });
-    }
-
-    const order = orders.get(orderId) || [...orders.values()].find((o) => o.reference === orderId);
+    const orderId = String(resource?.custom_id || resource?.invoice_id || '');
+    const paypalOrderId = String(
+      resource?.supplementary_data?.related_ids?.order_id || resource?.id || ''
+    );
+    let order = orderId ? findOrderById(orderId) : null;
+    if (!order && paypalOrderId) order = findOrderByProviderId(paypalOrderId);
     if (!order) {
-      console.warn('Webhook PayPal: ordem desconhecida', orderId);
       return res.status(200).json({ ok: true, ignored: true });
     }
 
-    const completed =
-      eventType === 'CHECKOUT.ORDER.APPROVED' ||
-      eventType === 'PAYMENT.CAPTURE.COMPLETED' ||
-      body.payment_status === 'Completed';
-
-    if (completed) {
-      await creditOrder(order.id, payerEmail || order.email, resource);
+    if (eventType === 'PAYMENT.CAPTURE.COMPLETED') {
+      await creditOrder(order, { capture: resource });
+    } else if (eventType === 'PAYMENT.CAPTURE.DENIED' || eventType === 'PAYMENT.CAPTURE.REVERSED') {
+      if (order.status !== 'completed') {
+        order.status = 'failed';
+        order.providerData = { ...(order.providerData || {}), failure: resource };
+        saveOrder(order);
+      }
+    } else if (eventType === 'CHECKOUT.ORDER.APPROVED') {
+      // Aprovado ainda não é pago: mantém pendente até à captura.
+      order.providerData = { ...(order.providerData || {}), approved: true };
+      saveOrder(order);
     }
 
-    return res.status(200).json({ ok: true, credited: completed });
+    return res.status(200).json({ ok: true });
   } catch (err: any) {
-    console.warn('Webhook PayPal falhou:', err?.message);
+    console.warn('[paypal] webhook falhou:', err?.message);
     return res.status(500).json({ error: 'erro interno' });
   }
 }
 
-/**
- * Confirmação manual (transferência bancária ou Blue World Pay aprovado).
- */
+/** Confirmação manual (admin) — transferência bancária / Blue World Pay. */
 export async function confirmPayment(req: Request, res: Response) {
-  const { reference, email, newBalanceBC = 0 } = req.body || {};
-  const order = [...orders.values()].find((o) => o.reference === reference);
-  if (!order) return res.status(404).json({ error: 'Referência não encontrada' });
+  if (!requireAdmin(req, res)) return;
+  const reference = String(req.body?.reference || '');
+  const order = findOrderByReference(reference);
+  if (!order) return res.status(404).json({ error: 'Referência não encontrada.' });
   if (order.status === 'completed') {
     return res.json({ ok: true, alreadyCompleted: true, order: publicOrder(order) });
   }
-  await creditOrder(order.id, email || order.email, null);
-  return res.json({ ok: true, order: publicOrder(order) });
+  const completed = await creditOrder(order, {
+    confirmedBy: 'admin',
+    note: String(req.body?.note || '').slice(0, 300),
+  });
+  return res.json({ ok: true, order: publicOrder(completed) });
 }
 
-/** Estado de uma ordem */
 export async function paymentStatus(req: Request, res: Response) {
-  const { reference } = req.params || {};
-  const order = [...orders.values()].find((o) => o.reference === reference);
-  if (!order) return res.status(404).json({ error: 'Referência não encontrada' });
+  const reference = String(req.params?.reference || '');
+  const order = findOrderByReference(reference);
+  if (!order) return res.status(404).json({ error: 'Referência não encontrada.' });
   return res.json({ ok: true, order: publicOrder(order) });
 }
 
-/** Caixa de saída de e-mails (admin) */
-export async function paymentEmails(_req: Request, res: Response) {
+export async function myPayments(req: Request, res: Response) {
+  const authUser = userFromRequest(req);
+  if (!authUser) return res.status(401).json({ error: 'Sessão necessária.' });
+  ensureSchema();
+  const rows = getDb()
+    .prepare('SELECT * FROM payment_orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 50')
+    .all(authUser.id) as any[];
+  return res.json({ ok: true, orders: rows.map(rowToOrder).map(publicOrder) });
+}
+
+export async function listPayments(req: Request, res: Response) {
+  if (!requireAdmin(req, res)) return;
+  ensureSchema();
+  const status = typeof req.query.status === 'string' ? req.query.status : '';
+  const limit = Math.max(1, Math.min(500, Number(req.query.limit) || 100));
+  const rows = (
+    status
+      ? getDb()
+          .prepare('SELECT * FROM payment_orders WHERE status = ? ORDER BY created_at DESC LIMIT ?')
+          .all(status, limit)
+      : getDb().prepare('SELECT * FROM payment_orders ORDER BY created_at DESC LIMIT ?').all(limit)
+  ) as any[];
+  return res.json({ ok: true, count: rows.length, payments: rows.map(rowToOrder).map(publicOrder) });
+}
+
+export async function paymentEmails(req: Request, res: Response) {
+  if (!requireAdmin(req, res)) return;
   return res.json({ ok: true, count: outbox.length, emails: outbox.slice(-50) });
 }
 
-function publicOrder(o: PaymentOrder) {
-  return {
-    id: o.id,
-    reference: o.reference,
-    method: o.method,
-    amountMT: o.amountMT,
-    feeMT: o.feeMT,
-    amountBC: o.amountBC,
-    status: o.status,
-    createdAt: o.createdAt,
-    confirmedAt: o.confirmedAt,
-    emailSent: o.emailSent,
-    email: o.email,
+// ---------- Saques / payouts ----------
+
+/** Cria um pedido de saque. Debita a carteira imediatamente (atómico). */
+export async function requestPayout(req: Request, res: Response) {
+  ensureSchema();
+  const authUser = userFromRequest(req);
+  if (!authUser) return res.status(401).json({ error: 'Entra na tua conta para pedir um saque.', code: 'auth_required' });
+
+  const method: PayoutMethod = req.body?.method === 'bank' ? 'bank' : 'paypal';
+  const amountBC = Math.round(Number(req.body?.amountBC) || 0);
+  const destination = String(req.body?.destination || '').trim().slice(0, 200);
+  const holder = String(req.body?.holder || authUser.name || '').trim().slice(0, 120);
+  const bankName = String(req.body?.bankName || '').trim().slice(0, 120);
+  const note = String(req.body?.note || '').trim().slice(0, 300);
+
+  if (amountBC < MIN_PAYOUT_BC) {
+    return res.status(400).json({
+      error: `Saque mínimo: ${MIN_PAYOUT_BC} BC (${MIN_PAYOUT_BC / BLUE_COINS_PER_MT} MT).`,
+      minBC: MIN_PAYOUT_BC,
+    });
+  }
+  if (method === 'paypal' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(destination)) {
+    return res.status(400).json({ error: 'Indica o email da tua conta PayPal.' });
+  }
+  if (method === 'bank' && (destination.length < 8 || holder.length < 2)) {
+    return res.status(400).json({ error: 'Indica o IBAN e o titular da conta bancária.' });
+  }
+
+  // Garante que a carteira existe antes de debitar.
+  ensureWallet(authUser.id, authUser.citizenId, Number(authUser.game?.blueCoins) || 0, Number(authUser.game?.reputation) || 0);
+  const debit = debitWallet(authUser.id, amountBC);
+  if (!debit.ok) {
+    return res.status(debit.error === 'not_found' ? 404 : 402).json({ error: debit.message, code: debit.error });
+  }
+
+  const amountMT = amountBC / BLUE_COINS_PER_MT;
+  const feeMT = amountMT * EXCHANGE_FEE;
+  const netMT = amountMT - feeMT;
+  const reference = `BWP-${Date.now().toString(36).toUpperCase()}-${randomUUID().slice(0, 5).toUpperCase()}`;
+  const payout: PayoutRequest = {
+    id: randomUUID(),
+    userId: authUser.id,
+    citizenId: authUser.citizenId,
+    email: authUser.email,
+    method,
+    amountBC,
+    amountMT,
+    feeMT,
+    netMT,
+    status: 'pending',
+    reference,
+    destination,
+    holder,
+    bankName,
+    providerBatchId: null,
+    note,
+    createdAt: new Date().toISOString(),
+    processedAt: null,
   };
-}
 
-/**
- * Credita a ordem: marca como concluída e envia o e-mail da carteira.
- * O credit no Firestore é feito pelo cliente (via /api/blue-mind style API
- * ou pela sync do GameContext) — aqui devolvemos o valor a creditar.
- */
-async function creditOrder(orderId: string, email: string, providerData: any) {
-  const order = orders.get(orderId);
-  if (!order || order.status === 'completed') return order;
+  try {
+    getDb()
+      .prepare(`
+        INSERT INTO payout_requests
+          (id, user_id, citizen_id, email, method, amount_bc, amount_mt, fee_mt, net_mt,
+           status, reference, destination, holder, bank_name, provider_batch_id, note, created_at, processed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL)
+      `)
+      .run(
+        payout.id,
+        payout.userId,
+        payout.citizenId,
+        payout.email,
+        payout.method,
+        payout.amountBC,
+        payout.amountMT,
+        payout.feeMT,
+        payout.netMT,
+        payout.status,
+        payout.reference,
+        payout.destination,
+        payout.holder,
+        payout.bankName,
+        payout.note,
+        payout.createdAt
+      );
+  } catch (err) {
+    // Reembolsa se o registo falhar.
+    try {
+      creditWallet(authUser.id, authUser.citizenId, amountBC);
+    } catch {}
+    console.error('[payouts] registo falhou:', (err as Error)?.message);
+    return res.status(500).json({ error: 'Não foi possível registar o saque.' });
+  }
 
-  order.status = 'completed';
-  order.confirmedAt = Date.now();
-  if (providerData) order.providerData = { ...(order.providerData || {}), provider: providerData };
+  // Sincroniza a conta com o saldo já debitado.
+  try {
+    const wallet = getWallet(authUser.id);
+    if (wallet) updateUserGame(authUser.id, { blueCoins: Math.round(wallet.blueCoins), reputation: Math.round(wallet.reputation) });
+  } catch {}
 
-  const sent = await sendEmail(
-    email,
-    `✅ Blue World — ${order.amountBC.toLocaleString('pt-PT')} Blue Coins creditados`,
-    walletEmail(order, order.amountBC)
-  );
-  order.emailSent = sent;
+  // PayPal Payouts automático, se estiver ativado.
+  if (method === 'paypal' && PAYPAL_PAYOUTS_ENABLED) {
+    const token = await paypalAccessToken();
+    if (token) {
+      const result = await paypalPayout(payout, token);
+      if (result.ok) {
+        payout.status = 'paid';
+        payout.providerBatchId = result.batchId;
+        payout.processedAt = new Date().toISOString();
+        savePayout(payout);
+        console.log(`[SAQUE] ${payout.reference} pago via PayPal (${payout.netMT.toFixed(2)} MT).`);
+      } else {
+        payout.status = 'pending';
+        payout.note = `${payout.note} | PayPal falhou: ${String(result.data?.message || 'erro').slice(0, 160)}`;
+        savePayout(payout);
+      }
+    }
+  }
 
-  console.log(`[PAGAMENTO] ${order.reference} confirmado: ${order.amountMT} MT → ${order.amountBC} BC (e-mail: ${sent ? 'enviado' : 'em fila'})`);
-  return order;
-}
-
-/** Lista de pagamentos (admin) */
-export async function listPayments(_req: Request, res: Response) {
   return res.json({
     ok: true,
-    count: orders.size,
-    payments: [...orders.values()].map(publicOrder),
+    payout: publicPayout(payout),
+    wallet: getWallet(authUser.id),
+    message:
+      payout.status === 'paid'
+        ? 'Saque enviado para o PayPal.'
+        : method === 'bank'
+          ? 'Pedido registado. A administração processa a transferência bancária.'
+          : 'Pedido registado. O PayPal será processado após aprovação.',
   });
 }
+
+export async function myPayouts(req: Request, res: Response) {
+  const authUser = userFromRequest(req);
+  if (!authUser) return res.status(401).json({ error: 'Sessão necessária.' });
+  ensureSchema();
+  const rows = getDb()
+    .prepare('SELECT * FROM payout_requests WHERE user_id = ? ORDER BY created_at DESC LIMIT 50')
+    .all(authUser.id) as any[];
+  return res.json({ ok: true, payouts: rows.map(rowToPayout).map(publicPayout) });
+}
+
+export async function listPayouts(req: Request, res: Response) {
+  if (!requireAdmin(req, res)) return;
+  ensureSchema();
+  const status = typeof req.query.status === 'string' ? req.query.status : '';
+  const limit = Math.max(1, Math.min(500, Number(req.query.limit) || 100));
+  const rows = (
+    status
+      ? getDb()
+          .prepare('SELECT * FROM payout_requests WHERE status = ? ORDER BY created_at DESC LIMIT ?')
+          .all(status, limit)
+      : getDb().prepare('SELECT * FROM payout_requests ORDER BY created_at DESC LIMIT ?').all(limit)
+  ) as any[];
+  return res.json({ ok: true, count: rows.length, payouts: rows.map(rowToPayout).map(publicPayout) });
+}
+
+/** Aprova um saque: envia PayPal (se aplicável) ou marca transferência manual como paga. */
+export async function approvePayout(req: Request, res: Response) {
+  if (!requireAdmin(req, res)) return;
+  const payout = findPayoutById(String(req.params?.id || ''));
+  if (!payout) return res.status(404).json({ error: 'Saque não encontrado.' });
+  if (payout.status === 'paid') return res.json({ ok: true, alreadyPaid: true, payout: publicPayout(payout) });
+  if (payout.status === 'rejected') return res.status(409).json({ error: 'Este saque já foi rejeitado.' });
+
+  if (payout.method === 'paypal') {
+    const token = await paypalAccessToken();
+    if (!token) return res.status(503).json({ error: 'PayPal não está configurado no servidor.' });
+    payout.status = 'processing';
+    savePayout(payout);
+    const result = await paypalPayout(payout, token);
+    if (!result.ok) {
+      payout.status = 'pending';
+      payout.note = `${payout.note} | Aprovação falhou: ${String(result.data?.message || 'erro').slice(0, 160)}`;
+      savePayout(payout);
+      return res.status(502).json({ error: 'O PayPal recusou o payout.', payout: publicPayout(payout) });
+    }
+    payout.status = 'paid';
+    payout.providerBatchId = result.batchId;
+    payout.processedAt = new Date().toISOString();
+    savePayout(payout);
+    return res.json({ ok: true, payout: publicPayout(payout) });
+  }
+
+  payout.status = 'paid';
+  payout.processedAt = new Date().toISOString();
+  payout.note = `${payout.note} | Transferência bancária confirmada por admin.`;
+  savePayout(payout);
+  return res.json({ ok: true, payout: publicPayout(payout) });
+}
+
+/** Rejeita um saque e devolve os BC à carteira. */
+export async function rejectPayout(req: Request, res: Response) {
+  if (!requireAdmin(req, res)) return;
+  const payout = findPayoutById(String(req.params?.id || ''));
+  if (!payout) return res.status(404).json({ error: 'Saque não encontrado.' });
+  if (payout.status === 'paid') return res.status(409).json({ error: 'Este saque já foi pago.' });
+  const reason = String(req.body?.reason || 'Rejeitado pela administração.').slice(0, 300);
+  const refunded = await refundPayout(payout, reason);
+  return res.json({ ok: true, payout: publicPayout(refunded) });
+}
+
+// Exporta helpers para a economia / testes.
+export const paymentConfig = {
+  blueCoinsPerMT: BLUE_COINS_PER_MT,
+  feePct: EXCHANGE_FEE * 100,
+  minDepositMT: MIN_DEPOSIT_MT,
+  minPayoutBC: MIN_PAYOUT_BC,
+  paypalEnabled: Boolean(PAYPAL_CLIENT_ID && PAYPAL_SECRET),
+  paypalEnv: PAYPAL_ENV,
+  paypalPayoutsEnabled: PAYPAL_PAYOUTS_ENABLED,
+  paypalCurrency: PAYPAL_CURRENCY,
+  mtPerPaypalUnit: MT_PER_PAYPAL_UNIT,
+  bank: BANK_DETAILS,
+};

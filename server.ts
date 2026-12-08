@@ -389,19 +389,54 @@ Dê o conselho que um consultor de verdade daria: direto, honesto, útil. Termin
 // ---------- Pagamentos (PayPal / Banco / Blue World Pay) ----------
 import {
   createPayment,
+  capturePayment,
   paypalWebhook,
   confirmPayment,
   paymentStatus,
   paymentEmails,
   listPayments,
+  myPayments,
+  requestPayout,
+  myPayouts,
+  listPayouts,
+  approvePayout,
+  rejectPayout,
+  paymentConfig,
 } from './server/payments';
 
 app.post('/api/payments/create', createPayment);
+app.post('/api/payments/paypal/capture', capturePayment);
 app.post('/api/payments/paypal/webhook', paypalWebhook);
 app.post('/api/payments/confirm', confirmPayment);
 app.get('/api/payments/status/:reference', paymentStatus);
+app.get('/api/payments/me', myPayments);
 app.get('/api/payments/emails', paymentEmails);
 app.get('/api/payments/list', listPayments);
+
+// Saques: PayPal Payouts (quando ativado) ou banco com aprovação manual.
+app.post('/api/payouts/request', requestPayout);
+app.get('/api/payouts/me', myPayouts);
+app.get('/api/payouts/list', listPayouts);
+app.post('/api/payouts/:id/approve', approvePayout);
+app.post('/api/payouts/:id/reject', rejectPayout);
+
+// ---------- Observatório económico + publicidade ----------
+import { registerEconomyRoutes } from './server/economyRoutes';
+import { recordEconomySnapshot } from './server/economy';
+
+registerEconomyRoutes(app, () => players.size);
+
+// Retrato periódico (5 min) para os gráficos de crescimento da Blue Coin.
+setInterval(() => {
+  try {
+    recordEconomySnapshot(players.size);
+  } catch (err) {
+    console.warn('[economy] snapshot:', (err as Error)?.message);
+  }
+}, 5 * 60 * 1000).unref?.();
+try {
+  recordEconomySnapshot(players.size);
+} catch {}
 
 app.get('/api/health', async (req, res) => {
   // Saúde do novo sistema (Engine v2) — lê diretamente da base de dados.
@@ -419,6 +454,7 @@ app.get('/api/health', async (req, res) => {
     players: players.size,
     uptime: process.uptime(),
     storage,
+    payments: paymentConfig,
     dimensions: WORLD_DIMENSIONS.length,
   });
 });

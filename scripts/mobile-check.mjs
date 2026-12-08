@@ -352,7 +352,14 @@ try {
     report.portrait.state?.orientation === 'portrait' &&
     report.portrait.state?.hasGate === true &&
     report.portrait.state?.activateButton === true &&
-    report.portrait.afterContinue?.quickRail === true &&
+    report.portrait.afterContinue?.gateGone === true &&
+    report.portrait.afterContinue?.hasJoystick === true &&
+    report.portrait.afterContinue?.hasActionOrb === true &&
+    report.portrait.afterContinue?.dpadGone === true &&
+    report.portrait.afterContinue?.hasVoiceButton === true &&
+    report.wheel?.opened === true &&
+    report.wheel.state?.hasMode === true &&
+    report.wheel.state?.hasJump === true &&
     report.sheet.state?.hasSheetTitle === true &&
     report.landscape.state?.orientation === 'landscape' &&
     report.landscape.state?.gateGone === true &&

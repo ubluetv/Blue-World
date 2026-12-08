@@ -8,6 +8,7 @@
 import React, { useEffect, useState } from 'react';
 import { useGame } from '../context/GameContext';
 import { sound } from '../utils/audio';
+import { AdBanner } from './AdBanner';
 
 type Mode = 'login' | 'register';
 
@@ -346,6 +347,10 @@ export function AuthModal() {
                   <div className="text-[8px] text-slate-500 uppercase font-bold">{label}</div>
                 </div>
               ))}
+            </div>
+
+            <div className="mt-3">
+              <AdBanner placement="auth-banner" variant="inline" />
             </div>
 
             <button

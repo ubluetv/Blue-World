@@ -8,6 +8,7 @@
  */
 import { useMemo, useRef, useState, useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { worldBus } from './worldBus';
 import { NPC_PERSONAS, GENERIC_GREETINGS, type NpcPersona } from './npcSocial';
@@ -217,55 +218,163 @@ function CarMesh({ color, kind }: { color: string; kind: CarKind }) {
   const wheelX = d.w / 2 - 0.03;
   return (
     <>
-      {/* Chassis / carroçaria */}
-      <mesh castShadow position={[0, 0.36 + d.clear * 0.2, 0]}>
-        <boxGeometry args={[d.w, d.bodyH, d.len]} />
-        <meshStandardMaterial color={color} metalness={0.65} roughness={0.25} />
+      {/* Chassis / carroçaria arredondada */}
+      <RoundedBox
+        args={[d.w, d.bodyH, d.len]}
+        radius={0.09}
+        smoothness={2}
+        castShadow
+        position={[0, 0.36 + d.clear * 0.2, 0]}
+      >
+        <meshStandardMaterial color={color} metalness={0.68} roughness={0.22} />
+      </RoundedBox>
+      {/* Saias laterais */}
+      <mesh castShadow position={[0, 0.28 + d.clear * 0.15, 0]}>
+        <boxGeometry args={[d.w * 0.99, 0.09, d.len * 0.86]} />
+        <meshStandardMaterial color="#0f172a" metalness={0.35} roughness={0.75} />
       </mesh>
-      {/* Capô / frente */}
-      <mesh castShadow position={[0, 0.34 + d.bodyH * 0.55, d.len / 2 - d.len * 0.14]}>
-        <boxGeometry args={[d.w * 0.94, d.bodyH * 0.5, d.len * 0.28]} />
-        <meshStandardMaterial color={color} metalness={0.6} roughness={0.28} />
-      </mesh>
-      {/* Mala / traseira */}
-      <mesh castShadow position={[0, 0.34 + d.bodyH * 0.55, -(d.len / 2 - d.len * 0.12)]}>
-        <boxGeometry args={[d.w * 0.94, d.bodyH * 0.5, d.len * 0.22]} />
-        <meshStandardMaterial color={color} metalness={0.6} roughness={0.28} />
-      </mesh>
-      {/* Cabine / vidros */}
-      <mesh castShadow position={[0, d.cabinY, -d.len * 0.06]}>
-        <boxGeometry args={[d.w * 0.86, d.cabinH, d.cabinLen]} />
-        <meshStandardMaterial color="#38bdf8" metalness={0.85} roughness={0.08} transparent opacity={0.5} />
-      </mesh>
+      {/* Capô / frente inclinado */}
+      <RoundedBox
+        args={[d.w * 0.93, d.bodyH * 0.46, d.len * 0.28]}
+        radius={0.06}
+        smoothness={2}
+        castShadow
+        rotation={[0.075, 0, 0]}
+        position={[0, 0.36 + d.bodyH * 0.3, d.len / 2 - d.len * 0.16]}
+      >
+        <meshStandardMaterial color={color} metalness={0.62} roughness={0.26} />
+      </RoundedBox>
+      {/* Mala / traseira inclinada */}
+      <RoundedBox
+        args={[d.w * 0.93, d.bodyH * 0.44, d.len * 0.22]}
+        radius={0.06}
+        smoothness={2}
+        castShadow
+        rotation={[-0.06, 0, 0]}
+        position={[0, 0.36 + d.bodyH * 0.28, -(d.len / 2 - d.len * 0.13)]}
+      >
+        <meshStandardMaterial color={color} metalness={0.62} roughness={0.26} />
+      </RoundedBox>
+      {/* Cabine / vidros fumados */}
+      <RoundedBox
+        args={[d.w * 0.85, d.cabinH, d.cabinLen]}
+        radius={0.13}
+        smoothness={2}
+        castShadow
+        position={[0, d.cabinY, -d.len * 0.06]}
+      >
+        <meshStandardMaterial color="#38bdf8" metalness={0.92} roughness={0.06} transparent opacity={0.48} />
+      </RoundedBox>
       {/* Tejadilho */}
-      <mesh castShadow position={[0, d.cabinY + d.cabinH / 2, -d.len * 0.06]}>
-        <boxGeometry args={[d.w * 0.88, 0.07, d.cabinLen * 1.02]} />
-        <meshStandardMaterial color={color} metalness={0.5} roughness={0.35} />
-      </mesh>
-      {/* Sinal de táxi */}
-      {kind === 'taxi' && (
-        <mesh position={[0, d.cabinY + d.cabinH / 2 + 0.14, -d.len * 0.06]}>
-          <boxGeometry args={[0.6, 0.2, 0.3]} />
-          <meshBasicMaterial color="#fef08a" />
+      <RoundedBox
+        args={[d.w * 0.86, 0.075, d.cabinLen * 1.01]}
+        radius={0.035}
+        smoothness={2}
+        castShadow
+        position={[0, d.cabinY + d.cabinH / 2, -d.len * 0.06]}
+      >
+        <meshStandardMaterial color={color} metalness={0.55} roughness={0.32} />
+      </RoundedBox>
+      {/* Pilares A/B/C escuros */}
+      {[-1, 1].map((side) => (
+        <mesh key={`pillar-${side}`} position={[side * d.w * 0.425, d.cabinY, -d.len * 0.06]}>
+          <boxGeometry args={[0.025, d.cabinH * 0.96, 0.06]} />
+          <meshStandardMaterial color="#0f172a" metalness={0.5} roughness={0.4} />
         </mesh>
+      ))}
+      {/* Para-choques */}
+      <RoundedBox args={[d.w * 0.98, 0.16, 0.22]} radius={0.05} smoothness={2} position={[0, 0.3, d.len / 2 - 0.03]}>
+        <meshStandardMaterial color="#1e293b" metalness={0.4} roughness={0.6} />
+      </RoundedBox>
+      <RoundedBox args={[d.w * 0.98, 0.16, 0.2]} radius={0.05} smoothness={2} position={[0, 0.3, -d.len / 2 + 0.03]}>
+        <meshStandardMaterial color="#1e293b" metalness={0.4} roughness={0.6} />
+      </RoundedBox>
+      {/* Sinal de táxi + faixa lateral */}
+      {kind === 'taxi' && (
+        <>
+          <mesh position={[0, d.cabinY + d.cabinH / 2 + 0.14, -d.len * 0.06]}>
+            <boxGeometry args={[0.6, 0.2, 0.3]} />
+            <meshBasicMaterial color="#fef08a" toneMapped={false} />
+          </mesh>
+          {[-1, 1].map((side) => (
+            <mesh key={`taxi-stripe-${side}`} position={[side * (d.w / 2 + 0.008), 0.52, 0]}>
+              <boxGeometry args={[0.012, 0.12, d.len * 0.62]} />
+              <meshStandardMaterial color="#0f172a" roughness={0.7} />
+            </mesh>
+          ))}
+        </>
       )}
-      {/* Faróis dianteiros */}
-      <mesh position={[-d.w * 0.32, 0.4, d.len / 2 + 0.01]}><boxGeometry args={[0.4, 0.16, 0.05]} /><meshBasicMaterial color="#fef9c3" /></mesh>
-      <mesh position={[d.w * 0.32, 0.4, d.len / 2 + 0.01]}><boxGeometry args={[0.4, 0.16, 0.05]} /><meshBasicMaterial color="#fef9c3" /></mesh>
-      {/* Faróis traseiros */}
-      <mesh position={[-d.w * 0.32, 0.42, -d.len / 2 - 0.01]}><boxGeometry args={[0.36, 0.15, 0.05]} /><meshBasicMaterial color="#ef4444" /></mesh>
-      <mesh position={[d.w * 0.32, 0.42, -d.len / 2 - 0.01]}><boxGeometry args={[0.36, 0.15, 0.05]} /><meshBasicMaterial color="#ef4444" /></mesh>
-      {/* Rodas + jantes */}
+      {/* Detalhes desportivos */}
+      {kind === 'sport' && (
+        <>
+          <mesh castShadow position={[0, 0.36 + d.bodyH * 0.52 + 0.16, -d.len / 2 + 0.16]}>
+            <boxGeometry args={[d.w * 0.78, 0.045, 0.3]} />
+            <meshStandardMaterial color="#0f172a" metalness={0.5} roughness={0.4} />
+          </mesh>
+          {[-1, 1].map((side) => (
+            <mesh key={`spoiler-strut-${side}`} position={[side * d.w * 0.3, 0.36 + d.bodyH * 0.52 + 0.08, -d.len / 2 + 0.16]}>
+              <boxGeometry args={[0.04, 0.16, 0.16]} />
+              <meshStandardMaterial color="#0f172a" />
+            </mesh>
+          ))}
+          <mesh position={[0, 0.22, d.len / 2 + 0.04]}>
+            <boxGeometry args={[d.w * 0.82, 0.05, 0.16]} />
+            <meshStandardMaterial color="#0f172a" metalness={0.6} roughness={0.35} />
+          </mesh>
+        </>
+      )}
+      {/* Barras de tejadilho em SUV/van */}
+      {(kind === 'suv' || kind === 'van') &&
+        [-1, 1].map((side) => (
+          <mesh key={`rail-${side}`} castShadow position={[side * d.w * 0.33, d.cabinY + d.cabinH / 2 + 0.06, -d.len * 0.06]}>
+            <boxGeometry args={[0.05, 0.05, d.cabinLen * 0.82]} />
+            <meshStandardMaterial color="#334155" metalness={0.7} roughness={0.3} />
+          </mesh>
+        ))}
+      {/* Escape duplo */}
+      {[-1, 1].map((side) => (
+        <mesh key={`exhaust-${side}`} position={[side * d.w * 0.26, 0.2, -d.len / 2 - 0.02]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.045, 0.045, 0.16, 8]} />
+          <meshStandardMaterial color="#64748b" metalness={0.9} roughness={0.2} />
+        </mesh>
+      ))}
+      {/* Faróis dianteiros com brilho real */}
+      <mesh position={[-d.w * 0.32, 0.42, d.len / 2 + 0.015]}>
+        <boxGeometry args={[0.42, 0.15, 0.06]} />
+        <meshStandardMaterial color="#fef9c3" emissive="#fde68a" emissiveIntensity={2.4} toneMapped={false} />
+      </mesh>
+      <mesh position={[d.w * 0.32, 0.42, d.len / 2 + 0.015]}>
+        <boxGeometry args={[0.42, 0.15, 0.06]} />
+        <meshStandardMaterial color="#fef9c3" emissive="#fde68a" emissiveIntensity={2.4} toneMapped={false} />
+      </mesh>
+      {/* Faróis traseiros (acendem ao travar) */}
+      <mesh userData={{ brakeLight: true }} position={[-d.w * 0.32, 0.43, -d.len / 2 - 0.015]}>
+        <boxGeometry args={[0.38, 0.15, 0.06]} />
+        <meshBasicMaterial color="#7f1d1d" toneMapped={false} />
+      </mesh>
+      <mesh userData={{ brakeLight: true }} position={[d.w * 0.32, 0.43, -d.len / 2 - 0.015]}>
+        <boxGeometry args={[0.38, 0.15, 0.06]} />
+        <meshBasicMaterial color="#7f1d1d" toneMapped={false} />
+      </mesh>
+      {/* Rodas + jantes (o grupo interno roda com a velocidade) */}
       {[[-wheelX, wheelZ], [wheelX, wheelZ], [-wheelX, -wheelZ], [wheelX, -wheelZ]].map(([wx, wz], wi) => (
         <group key={wi} position={[wx, d.wheel, wz]}>
-          <mesh castShadow rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[d.wheel, d.wheel, 0.24, 12]} />
-            <meshStandardMaterial color="#1e293b" metalness={0.3} roughness={0.7} />
-          </mesh>
-          <mesh rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[d.wheel * 0.5, d.wheel * 0.5, 0.26, 8]} />
-            <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.15} />
-          </mesh>
+          <group userData={{ wheelSpin: true }}>
+            <mesh castShadow rotation={[0, 0, Math.PI / 2]}>
+              <cylinderGeometry args={[d.wheel, d.wheel, 0.24, 16]} />
+              <meshStandardMaterial color="#0f172a" metalness={0.25} roughness={0.82} />
+            </mesh>
+            <mesh rotation={[0, 0, Math.PI / 2]}>
+              <cylinderGeometry args={[d.wheel * 0.56, d.wheel * 0.56, 0.25, 10]} />
+              <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.14} />
+            </mesh>
+            {[0, Math.PI / 2].map((rot, si) => (
+              <mesh key={`spoke-${si}`} rotation={[rot, 0, 0]}>
+                <boxGeometry args={[0.26, d.wheel * 0.92, 0.035]} />
+                <meshStandardMaterial color="#94a3b8" metalness={0.8} roughness={0.25} />
+              </mesh>
+            ))}
+          </group>
         </group>
       ))}
       {/* Grelha dianteira */}
@@ -395,9 +504,12 @@ export function CarLayer() {
     cars.forEach((car, i) => {
       const child = group.current?.children[i];
       if (!child) return;
-      // Se o jogador conduz este carro, ele segue a posição do player (worldBus)
+      // Se o jogador conduz este carro, ele segue a posição do player (worldBus).
+      // O modelo visível é o carro detalhado do PlayerR3F — escondemos este
+      // para não haver dois carros sobrepostos.
       if (worldBus.driving && worldBus.drivenCarIndex === i && worldBus.cars[i]) {
         const wc = worldBus.cars[i];
+        child.visible = false;
         child.position.set(wc.x, 0.7, wc.z);
         child.rotation.y = wc.rot;
         car.pos = car.axis === 'x' ? wc.x : wc.z;
@@ -405,6 +517,7 @@ export function CarLayer() {
         car.stopTimer = 0;
         return;
       }
+      child.visible = true;
       // Táxis/NPCs: às vezes param para apanhar passageiro
       if (car.stopTimer > 0) {
         car.stopTimer -= dt;
@@ -428,6 +541,26 @@ export function CarLayer() {
       }
       child.rotation.y = rot;
       if (worldBus.cars[i]) { worldBus.cars[i].x = x; worldBus.cars[i].z = z; worldBus.cars[i].rot = rot; }
+
+      // Rodas a girar com a velocidade + luzes de travão.
+      if (!child.userData.__wheels) {
+        const wheels: THREE.Object3D[] = [];
+        const brakes: THREE.Mesh[] = [];
+        child.traverse((o: any) => {
+          if (o.userData?.wheelSpin) wheels.push(o);
+          if (o.userData?.brakeLight) brakes.push(o);
+        });
+        child.userData.__wheels = wheels;
+        child.userData.__brakes = brakes;
+      }
+      const wheels = child.userData.__wheels as THREE.Object3D[];
+      const wheelSpin = (car.speed * dt) / Math.max(0.18, CAR_DIMS[car.kind].wheel);
+      for (const w of wheels) w.rotation.x -= wheelSpin;
+      const braking = car.stopTimer > 0 || car.speed < 0.6;
+      for (const b of child.userData.__brakes as THREE.Mesh[]) {
+        const mat = b.material as THREE.MeshBasicMaterial;
+        mat.color.setHex(braking ? 0xff2d2d : 0x7f1d1d);
+      }
     });
   });
 

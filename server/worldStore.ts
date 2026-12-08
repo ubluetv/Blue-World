@@ -864,3 +864,85 @@ export function closeWorldStore() {
     db = null;
   }
 }
+
+/**
+ * Acesso controlado à base de dados do mundo para módulos satélite
+ * (economia, pagamentos, publicidade). Todos os acessos continuam a passar
+ * pelo mesmo ficheiro SQLite em WAL.
+ */
+export function getDb(): DatabaseSync {
+  return open();
+}
+
+/** Credita Blue Coins numa carteira (depósitos, prémios, receita de anúncios). */
+export function creditWallet(
+  userId: string,
+  citizenId: string,
+  amount: number,
+  reputationDelta = 0
+): WorldWallet {
+  const database = open();
+  const coins = Math.max(0, Math.round(Number(amount) || 0));
+  const repDelta = Math.max(-100, Math.min(100, Math.round(Number(reputationDelta) || 0)));
+  const now = nowIso();
+  database
+    .prepare(`
+      INSERT INTO wallets (user_id, citizen_id, blue_coins, reputation, updated_at)
+      VALUES (?, ?, ?, MAX(0, ?), ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        citizen_id = COALESCE(NULLIF(excluded.citizen_id, ''), wallets.citizen_id),
+        blue_coins = wallets.blue_coins + excluded.blue_coins,
+        reputation = MAX(0, MIN(100, wallets.reputation + ?)),
+        updated_at = excluded.updated_at
+    `)
+    .run(userId, citizenId || '', coins, repDelta, now, repDelta);
+  return getWallet(userId)!;
+}
+
+export type DebitWalletResult =
+  | { ok: true; wallet: WorldWallet }
+  | { ok: false; error: 'not_found' | 'insufficient_funds'; message: string; wallet?: WorldWallet };
+
+/** Debita Blue Coins de forma atómica (saques, compras, orçamentos de anúncios). */
+export function debitWallet(userId: string, amount: number): DebitWalletResult {
+  const database = open();
+  const coins = Math.max(0, Math.round(Number(amount) || 0));
+  if (coins <= 0) {
+    return { ok: false, error: 'insufficient_funds', message: 'Valor inválido.' };
+  }
+
+  database.exec('BEGIN IMMEDIATE');
+  try {
+    const row = database.prepare('SELECT * FROM wallets WHERE user_id = ?').get(userId) as any;
+    if (!row) {
+      database.exec('ROLLBACK');
+      return { ok: false, error: 'not_found', message: 'Carteira não encontrada. Inicia sessão.' };
+    }
+    const wallet = rowToWallet(row);
+    if (wallet.blueCoins < coins) {
+      database.exec('ROLLBACK');
+      return {
+        ok: false,
+        error: 'insufficient_funds',
+        message: `Faltam ${Math.ceil(coins - wallet.blueCoins).toLocaleString('pt-PT')} BC.`,
+        wallet,
+      };
+    }
+    const now = nowIso();
+    database
+      .prepare('UPDATE wallets SET blue_coins = blue_coins - ?, updated_at = ? WHERE user_id = ?')
+      .run(coins, now, userId);
+    database.exec('COMMIT');
+    return {
+      ok: true,
+      wallet: { ...wallet, blueCoins: wallet.blueCoins - coins, updatedAt: now },
+    };
+  } catch (err) {
+    try {
+      database.exec('ROLLBACK');
+    } catch {}
+    console.error('[world] debitWallet falhou:', (err as Error)?.message);
+    return { ok: false, error: 'not_found', message: 'Não foi possível debitar a carteira.' };
+  }
+}
+

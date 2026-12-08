@@ -14,6 +14,7 @@ import {
 } from '../game3d/graphicsQuality';
 import { useDeviceProfile } from '../game3d/deviceProfile';
 import { InstallOverlay } from './InstallOverlay';
+import { AdBanner } from './AdBanner';
 
 type CameraLevel = 'GAME_3D' | 'WORLD' | 'CITY' | 'BUILDING' | 'INTERIOR';
 
@@ -176,6 +177,22 @@ export const GameMenu: React.FC = () => {
             </span>
           </button>
 
+          {/* Economia */}
+          <div className="text-[9px] text-slate-500 uppercase font-bold mb-1">Economia</div>
+          <button
+            onClick={() => {
+              window.dispatchEvent(new Event('bw:open-economy'));
+              setOpen(false);
+            }}
+            className="flex items-center gap-2 w-full px-3 py-2 rounded-xl border border-emerald-500/40 bg-emerald-950/40 text-emerald-200 font-bold transition active:scale-[0.98] mb-3"
+          >
+            <span className="text-base">📊</span>
+            <span className="flex flex-col leading-tight text-left">
+              <span>Observatório económico</span>
+              <span className="text-[9px] text-emerald-400/70 font-medium">Blue Coin, PIB, Gini e receita de anúncios</span>
+            </span>
+          </button>
+
           {/* Tutorial & newcomers */}
           <div className="text-[9px] text-slate-500 uppercase font-bold mb-1">
             Ajuda
@@ -288,6 +305,11 @@ export const GameMenu: React.FC = () => {
             >
               ⚡ Centro
             </button>
+          </div>
+
+          {/* Publicidade externa / house ads */}
+          <div className="mt-3">
+            <AdBanner placement="menu-banner" variant="card" />
           </div>
 
           {/* Controles de Fundador */}

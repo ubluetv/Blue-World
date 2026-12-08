@@ -19,6 +19,7 @@ import { ProfessionPanel } from '../components/ProfessionPanel';
 import { MarketplaceModal } from '../components/MarketplaceModal';
 import { LandMarketModal } from '../components/LandMarketModal';
 import { UserProfileModal } from '../components/UserProfileModal';
+import { EconomyDashboard } from '../components/EconomyDashboard';
 import { rankFor } from '../config/economy';
 import { useSocial, unreadCount } from '../net/socialStore';
 import { apiUrl } from '../config/server';
@@ -71,6 +72,18 @@ export function GameHud() {
   useEffect(() => {
     const timer = setInterval(() => setDimension(currentDimension()), 400);
     return () => clearInterval(timer);
+  }, []);
+
+  // Atalhos externos (menu, anúncios, notificações) para os modais do HUD.
+  useEffect(() => {
+    const openEconomy = () => setShowModals('economy');
+    const openMarketplace = () => setShowModals('marketplace');
+    window.addEventListener('bw:open-economy', openEconomy);
+    window.addEventListener('bw:open-marketplace', openMarketplace);
+    return () => {
+      window.removeEventListener('bw:open-economy', openEconomy);
+      window.removeEventListener('bw:open-marketplace', openMarketplace);
+    };
   }, []);
 
   // FPS ao vivo (conta frames por 1s)
@@ -219,6 +232,7 @@ export function GameHud() {
         <div className="flex items-center gap-1.5">
           {[
             { emoji: '📱', act: () => openPhone('messages'), tip: phoneUnread ? `Telemóvel — ${phoneUnread} mensagem(ns)` : 'Telemóvel Blue World', badge: phoneUnread },
+            { emoji: '📊', act: () => setShowModals('economy'), tip: 'Economia — gráficos e Blue Coin' },
             { emoji: '💱', act: () => setShowModals('exchange'), tip: 'Câmbio' },
             { emoji: '💰', act: () => setShowModals('deposit'), tip: 'Depositar dinheiro real' },
             { emoji: '🛒', act: () => setShowModals('marketplace'), tip: 'Marketplace' },
@@ -335,6 +349,7 @@ export function GameHud() {
       {showModals === 'marketplace' && <MarketplaceModal onClose={() => setShowModals(null)} />}
       {showModals === 'land' && <LandMarketModal onClose={() => setShowModals(null)} />}
       {showModals === 'profile' && <UserProfileModal onClose={() => setShowModals(null)} />}
+      {showModals === 'economy' && <EconomyDashboard onClose={() => setShowModals(null)} />}
     </>
   );
 }

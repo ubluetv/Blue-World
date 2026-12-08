@@ -45,6 +45,7 @@ import {
   db,
 } from '../firebase';
 import { authApi, type AuthUser, AuthApiError } from '../utils/authApi';
+import { paymentsApi } from '../utils/paymentsApi';
 import { apiUrl } from '../config/server';
 import { blueMindCore } from '../ai/blue-mind';
 import {
@@ -202,6 +203,8 @@ interface GameContextType {
   isUserRegistered: boolean;
   depositMT: (amountMT: number) => boolean;
   withdrawMT: (amountBC: number) => boolean;
+  /** Relê a carteira autoritativa do servidor (após depósito/saque). */
+  refreshWallet: () => Promise<boolean>;
   listProduct: (name: string, description: string, category: VirtualProduct['category'], priceBC: number, stock: number) => boolean;
   buyProduct: (productId: string, quantity: number) => boolean;
   removeProduct: (productId: string) => void;
@@ -621,6 +624,55 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       cancelled = true;
     };
   }, [authToken, authUser]);
+
+  /** Relê a carteira do servidor — usada após depósitos/saques confirmados. */
+  const refreshWallet = async (): Promise<boolean> => {
+    if (!authToken) return false;
+    try {
+      const data = await worldApi.me(authToken);
+      setPlayer((prev) => ({
+        ...prev,
+        blueCoins: data.wallet.blueCoins,
+        reputation: data.wallet.reputation,
+      }));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // Regresso do PayPal: captura a ordem e atualiza a carteira.
+  useEffect(() => {
+    if (!authToken) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('paypal') !== 'success') return;
+    const reference = params.get('ref');
+    if (!reference) return;
+    let cancelled = false;
+    paymentsApi
+      .capture(authToken, reference)
+      .then(async (res) => {
+        if (cancelled || !res?.order) return;
+        await refreshWallet();
+        sound.playCoin();
+        celebrate('Depósito confirmado', `+${res.order.amountBC.toLocaleString('pt-PT')} BC na tua carteira`);
+      })
+      .catch(() => {
+        // O webhook pode ainda estar a caminho; o polling do modal resolve.
+      })
+      .finally(() => {
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('paypal');
+          url.searchParams.delete('ref');
+          window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+        } catch {}
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authToken]);
 
   // Sync state to cloud when logged in
   useEffect(() => {
@@ -2222,6 +2274,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isUserRegistered,
         depositMT,
         withdrawMT,
+        refreshWallet,
         listProduct,
         buyProduct,
         removeProduct,

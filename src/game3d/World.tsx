@@ -435,8 +435,10 @@ function CanvasRoot({ lowPower }: { lowPower: boolean }) {
   const { gl } = useThree();
   useEffect(() => {
     gl.toneMapping = THREE.ACESFilmicToneMapping;
-    gl.toneMappingExposure = 1.05;
-    gl.shadowMap.type = THREE.PCFSoftShadowMap;
+    gl.toneMappingExposure = 1.08;
+    // three r187 removeu PCFSoftShadowMap; PCF é o filtro suportado e mais nítido.
+    gl.shadowMap.type = THREE.PCFShadowMap;
+    gl.shadowMap.enabled = true;
   }, [gl]);
   return null;
 }
