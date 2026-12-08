@@ -1,0 +1,14 @@
+# Cloudflare Workers — front door do Blue World.
+# O backend Express + SQLite continua no Render.
+name = "blue-world"
+main = "worker/index.ts"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+# Opcional: aponta para outro servidor (sem barra final).
+# [vars]
+# API_ORIGIN = "https://blue-world.onrender.com"

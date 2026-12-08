@@ -73,3 +73,8 @@ android/captures/
 
 # T�nel local (n�o versionar)
 cloudflared.exe
+
+# Cloudflare / Wrangler
+.wrangler/
+.wrangler-dry/
+.dev.vars
