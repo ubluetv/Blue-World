@@ -1,6 +1,6 @@
 # Cloudflare Workers — front door do Blue World.
 # O backend Express + SQLite continua no Render.
-name = "blue-world"
+name = "blue-city"
 main = "worker/index.ts"
 compatibility_date = "2026-12-01"
 
