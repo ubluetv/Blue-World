@@ -43,6 +43,12 @@ diretamente para lá.
 5. No primeiro deploy, a Cloudflare instala as dependências, corre o Vite e
    publica os assets + o Worker.
 
+> **Package manager:** este repositório usa **npm** (`package-lock.json`). O
+> `bun.lock` antigo foi removido para a Cloudflare não tentar
+> `bun install --frozen-lockfile` com um lockfile desatualizado. Se aparecer
+> `bun install` no log, confirma que o commit publicado já não tem `bun.lock`
+> e faz **Retry deployment**.
+
 Não são precisas variáveis obrigatórias. Opcionalmente, define
 `API_ORIGIN=https://blue-world.onrender.com` nas variáveis do Worker para
 tornar o destino explícito.
