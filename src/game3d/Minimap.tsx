@@ -151,10 +151,13 @@ export function Minimap({
       }
 
       // ——— Jogador ———
+      // A seta base aponta para cima (-Z = norte). O corpo olha para
+      // (sin(rot), cos(rot)); no mapa +Z é para baixo. Por isso a rotação
+      // correta é π − rot (antes estava ao contrário).
       const rot = worldBus.playerRot;
       ctx.save();
       ctx.translate(size / 2, size / 2);
-      ctx.rotate(-rot);
+      ctx.rotate(Math.PI - rot);
       ctx.fillStyle = '#67e8f9';
       ctx.shadowColor = '#22d3ee';
       ctx.shadowBlur = 10;

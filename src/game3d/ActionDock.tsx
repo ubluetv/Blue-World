@@ -25,6 +25,7 @@ import { CharacterShopModal } from '../components/CharacterShopModal';
 import { AIRPORT_POS } from './AirportLayer';
 import { useSocial, unreadCount } from '../net/socialStore';
 import { useDeviceProfile } from './deviceProfile';
+import { setKey } from './inputState';
 
 const BTN =
   'pointer-events-auto flex items-center justify-center md:justify-start gap-2 px-2 md:px-3 py-2 rounded-2xl border backdrop-blur-md shadow-xl select-none transition active:scale-95 shrink-0';
@@ -35,6 +36,7 @@ export function ActionDock() {
   const [tick, setTick] = useState(0); // força leitura do worldBus a cada frame leve
   const [modal, setModal] = useState<null | 'build' | 'taxi' | 'jobs' | 'market' | 'marketLand' | 'marketShop' | 'cars' | 'president' | 'vault' | 'blueMind' | 'events' | 'ads' | 'character'>(null);
   const [sheet, setSheet] = useState(false);
+  const [actionWheel, setActionWheel] = useState(false);
   const [flash, setFlash] = useState('');
   const social = useSocial();
   const smsCount = unreadCount(social);
@@ -179,8 +181,9 @@ export function ActionDock() {
 
   const disabledEnter = !worldBus.driving && !nearBuilding && !nearCar && !(inside && nearExit);
 
-  // Em telemóvel retrato o dock largo passa a esconder-se — fica a "quick rail".
-  const isPhonePortrait = device.kind === 'phone' && device.orientation === 'portrait';
+  // Telemóvel/tablet: uma alavanca à esquerda e um botão redondo de ações à direita.
+  // No computador mantém-se a dock lateral completa.
+  const touchUI = device.touch;
 
   return (
     <>
@@ -191,11 +194,11 @@ export function ActionDock() {
         </div>
       )}
 
-      {/* DOCK DE AÇÕES — desktop: coluna larga à direita | mobile retrato: quick rail */}
+      {/* DOCK DE AÇÕES — computador */}
       <div
         className={
-          isPhonePortrait
-            ? 'absolute right-2 md:right-4 z-30 hidden pointer-events-none overflow-y-auto no-scrollbar w-[46px] md:w-[190px]'
+          touchUI
+            ? 'hidden'
             : 'absolute right-2 md:right-4 top-[13.5rem] md:top-[15.5rem] bottom-4 z-30 flex flex-col gap-1.5 pointer-events-none w-[46px] md:w-[190px] overflow-y-auto no-scrollbar'
         }
       >
@@ -387,33 +390,85 @@ export function ActionDock() {
         </button>
       </div>
 
-      {/* QUICK RAIL — telemóvel retrato */}
-      {isPhonePortrait && (
-        <div className="absolute bottom-24 right-2 z-30 flex flex-col gap-2 pointer-events-auto">
+      {/* BOTÃO REDONDO DE AÇÃO — telemóvel/tablet */}
+      {touchUI && (
+        <>
           <button
-            onClick={enter}
-            disabled={disabledEnter}
-            className={`w-12 h-12 rounded-2xl flex items-center justify-center border backdrop-blur-md shadow-xl pointer-events-auto shrink-0 ${disabledEnter ? 'opacity-40 border-slate-700 bg-slate-950/60' : worldBus.driving ? 'border-amber-400/70 bg-amber-950/80' : inside ? 'border-cyan-400/70 bg-cyan-950/80' : 'border-emerald-400/70 bg-emerald-950/80'}`}
+            onClick={() => setActionWheel((v) => !v)}
+            data-bw-action-orb="true"
+            title="Modo de ação"
+            aria-label="Modo de ação"
+            className="fixed right-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 w-16 h-16 rounded-full border-2 border-cyan-300/70 bg-gradient-to-br from-cyan-400 via-sky-500 to-blue-700 text-slate-950 shadow-[0_10px_35px_rgba(34,211,238,0.45)] flex flex-col items-center justify-center active:scale-95 transition select-none touch-none"
           >
-            <span className="text-xl">{worldBus.driving ? '🚗' : inside ? (nearExit ? '🚪' : '🏠') : nearCar ? (worldBus.ownedCar ? '🔑' : '🛒') : '🚪'}</span>
+            <span className="text-2xl leading-none">{actionWheel ? '✕' : '⚡'}</span>
+            <span className="text-[8px] font-black tracking-wider mt-0.5">{actionWheel ? 'FECHAR' : 'AÇÕES'}</span>
+            {!actionWheel && <span className="absolute inset-0 rounded-full border border-cyan-200/40 animate-ping opacity-20 pointer-events-none" />}
           </button>
-          <button onClick={() => openPhone('home')} className="w-12 h-12 rounded-2xl flex items-center justify-center border border-cyan-400/70 bg-cyan-950/80 hover:bg-cyan-900/80 transition active:scale-95 shrink-0" title="Telemóvel">
-            <span className="text-xl">📱</span>
-          </button>
-          <button onClick={() => setModal('market')} className="w-12 h-12 rounded-2xl flex items-center justify-center border border-violet-400/70 bg-violet-950/80 hover:bg-violet-900/80 transition active:scale-95 shrink-0" title="Comprar / Vender">
-            <span className="text-xl">💰</span>
-          </button>
-          <button onClick={() => setModal('build')} className="w-12 h-12 rounded-2xl flex items-center justify-center border border-orange-400/70 bg-orange-950/80 hover:bg-orange-900/80 transition active:scale-95 shrink-0" title="Construir">
-            <span className="text-xl">🏗️</span>
-          </button>
-          <button onClick={() => setSheet(true)} className="w-12 h-12 rounded-2xl flex items-center justify-center border border-slate-600 bg-slate-800/90 text-slate-200 text-lg font-black transition active:scale-95 shrink-0" title="Todas as ações">
-            <span className="text-xl">⋯</span>
-          </button>
-        </div>
+
+          {actionWheel && (
+            <div
+              className="fixed inset-0 z-[82] flex items-center justify-center bg-slate-950/80 backdrop-blur-md pointer-events-auto"
+              onClick={() => setActionWheel(false)}
+            >
+              <div
+                className="relative w-[300px] h-[300px] max-w-[82vw] max-h-[82vw] rounded-full border border-cyan-400/25 bg-slate-950/70 shadow-[0_0_70px_rgba(34,211,238,0.18)]"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="absolute inset-5 rounded-full border border-cyan-400/15" />
+                <div className="absolute inset-12 rounded-full border border-dashed border-slate-600/50" />
+
+                {[
+                  { icon: worldBus.driving ? '🚗' : inside ? (nearExit ? '🚪' : '🏠') : nearCar ? (worldBus.ownedCar ? '🔑' : '🛒') : '🚪', label: 'Entrar', action: enter, disabled: disabledEnter },
+                  { icon: '📱', label: 'Telemóvel', action: () => openPhone('home') },
+                  { icon: '💰', label: 'Mercado', action: () => setModal('market') },
+                  { icon: '🏗️', label: 'Construir', action: () => setModal('build') },
+                  { icon: '⤒', label: 'Pular', action: () => { setKey('jump', true); setTimeout(() => setKey('jump', false), 140); } },
+                  { icon: '⋯', label: 'Mais', action: () => { setSheet(true); } },
+                ].map((a: any, i: number) => {
+                  const angle = (-90 + i * 60) * (Math.PI / 180);
+                  const x = Math.round(Math.cos(angle) * 112);
+                  const y = Math.round(Math.sin(angle) * 112);
+                  return (
+                    <button
+                      key={a.label}
+                      disabled={a.disabled}
+                      onClick={() => {
+                        setActionWheel(false);
+                        a.action();
+                      }}
+                      className={`absolute left-1/2 top-1/2 w-[62px] h-[62px] rounded-full border flex flex-col items-center justify-center gap-0.5 shadow-xl transition active:scale-95 ${
+                        a.disabled
+                          ? 'opacity-40 border-slate-700 bg-slate-900/90'
+                          : 'border-cyan-400/50 bg-slate-900/95 text-cyan-100 hover:border-cyan-300 hover:bg-slate-800'
+                      }`}
+                      style={{ transform: `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))` }}
+                    >
+                      <span className="text-xl leading-none">{a.icon}</span>
+                      <span className="text-[8px] font-bold text-center leading-tight">{a.label}</span>
+                    </button>
+                  );
+                })}
+
+                <button
+                  onClick={() => setActionWheel(false)}
+                  className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full border border-cyan-400/40 bg-slate-950 text-cyan-300 text-[9px] font-black uppercase tracking-wider flex flex-col items-center justify-center active:scale-95"
+                  title="Fechar ações"
+                >
+                  <span className="text-lg">✕</span>
+                  <span>Modo</span>
+                  <span>ação</span>
+                </button>
+              </div>
+              <div className="absolute bottom-8 left-1/2 -translate-x-1/2 text-[10px] font-mono text-cyan-200/70">
+                escolhe uma ação • toca fora para fechar
+              </div>
+            </div>
+          )}
+        </>
       )}
 
-      {/* SHEET de ações — telemóvel retrato */}
-      {isPhonePortrait && sheet && (
+      {/* SHEET de ações — telemóvel/tablet */}
+      {touchUI && sheet && (
         <div className="fixed inset-0 z-[80] flex items-end justify-center pointer-events-auto" onClick={() => setSheet(false)}>
           <div
             className="w-full bg-slate-950/97 backdrop-blur-md border-t border-cyan-500/40 rounded-t-3xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"

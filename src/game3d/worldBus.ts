@@ -183,6 +183,15 @@ type WorldBusState = {
   nearbyNpc: NearbyNpc | null;
   /** histórico curto de conversas */
   lastNpcId: string | null;
+  /** Conversa aberta — o NPC para e o jogador cumprimenta antes de seguir. */
+  conversation: {
+    open: boolean;
+    npcId: string | null;
+    name: string;
+    startedAt: number;
+    /** pequena pausa de cumprimento; depois pode andar e falar */
+    lockedUntil: number;
+  };
 
   // ——— Voo (Aeroporto da Blue City) ———
   flight: {
@@ -314,6 +323,7 @@ export const worldBus: WorldBusState = {
 
   nearbyNpc: null,
   lastNpcId: null,
+  conversation: { open: false, npcId: null, name: '', startedAt: 0, lockedUntil: 0 },
 
   flight: {
     active: false,

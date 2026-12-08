@@ -105,6 +105,17 @@ export class BlueWorldSocket {
   onCallEnded: (p: { callId: string; duration: number; reason: string; by?: string }) => void = () => {};
   onCallSignal: (p: { callId: string; from: string; data: any }) => void = () => {};
 
+  // ——— Voz de proximidade ———
+  onVoiceChunk: (p: {
+    playerId: string;
+    name?: string;
+    x?: number;
+    z?: number;
+    seq?: number;
+    data: string;
+  }) => void = () => {};
+  onVoiceState: (p: { playerId: string; name?: string; talking: boolean }) => void = () => {};
+
   constructor(url?: string) {
     this.url = url || socketUrl();
   }
@@ -163,6 +174,10 @@ export class BlueWorldSocket {
     this.socket.on('call:rejected', (p: any) => this.onCallRejected(p));
     this.socket.on('call:ended', (p: any) => this.onCallEnded(p));
     this.socket.on('call:signal', (p: any) => this.onCallSignal(p));
+
+    // Voz de proximidade (PCM relay pela cidade)
+    this.socket.on('voice:chunk', (p: any) => this.onVoiceChunk(p));
+    this.socket.on('voice:state', (p: any) => this.onVoiceState(p));
   }
 
   join(payload: { playerId: string; name: string; cityId: string; x?: number; z?: number }) {
@@ -246,6 +261,17 @@ export class BlueWorldSocket {
   callEnd(payload: { callId: string; duration?: number }) {
     if (!this.socket || !this.socket.connected) return;
     this.socket.emit('call:end', payload);
+  }
+
+  // ——— Voz de proximidade ———
+  voiceChunk(payload: { seq: number; data: string }) {
+    if (!this.socket || !this.socket.connected) return;
+    this.socket.emit('voice:chunk', payload);
+  }
+
+  voiceState(payload: { talking: boolean }) {
+    if (!this.socket || !this.socket.connected) return;
+    this.socket.emit('voice:state', payload);
   }
 
   disconnect() {

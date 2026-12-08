@@ -97,10 +97,13 @@ export function AutoAgents() {
     let nearestDist = 9;
 
     agents.forEach((agent, i) => {
+      const talking = worldBus.conversation.open && worldBus.conversation.npcId === agent.id;
       const dx = agent.tx - agent.x;
       const dz = agent.tz - agent.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < 1) {
+      if (talking) {
+        // Fica parado a olhar para o jogador enquanto falam.
+      } else if (dist < 1) {
         const city = CITY_WORLD_POSITIONS[Math.floor(i / 4)];
         const a = Math.random() * Math.PI * 2;
         const r = 12 + Math.random() * 30;
@@ -115,7 +118,9 @@ export function AutoAgents() {
       const dPlayer = Math.hypot(agent.x - worldBus.playerX, agent.z - worldBus.playerZ);
       if (child) {
         child.position.set(agent.x, 0, agent.z);
-        child.rotation.y = Math.atan2(dx, dz);
+        child.rotation.y = talking
+          ? Math.atan2(worldBus.playerX - agent.x, worldBus.playerZ - agent.z)
+          : Math.atan2(dx, dz);
         // Cidades distantes ficam fora do frustum: poupa GPU.
         child.visible = dPlayer < 190;
       }

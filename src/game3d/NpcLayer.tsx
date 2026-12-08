@@ -83,27 +83,39 @@ export function NpcLayer() {
     walkers.forEach((w) => {
       const m = w.mesh;
       if (!m) return;
-      const dx = w.target.x - m.position.x;
-      const dz = w.target.y - m.position.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 1.2) {
-        w.target = pickRandomTarget();
-      } else {
-        m.position.x += (dx / dist) * w.speed * dt;
-        m.position.z += (dz / dist) * w.speed * dt;
-        const rot = Math.atan2(dx, dz);
-        const diff = ((rot - m.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      const talking = worldBus.conversation.open && worldBus.conversation.npcId === w.persona.id;
+      const dPlayer = Math.hypot(m.position.x - worldBus.playerX, m.position.z - worldBus.playerZ);
+
+      if (talking) {
+        // O NPC pára e olha para o jogador enquanto a conversa está aberta.
+        const pdx = worldBus.playerX - m.position.x;
+        const pdz = worldBus.playerZ - m.position.z;
+        const face = Math.atan2(pdx, pdz);
+        const diff = ((face - m.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
         m.rotation.y += diff * Math.min(1, dt * 8);
+        if (w.bubble) w.bubble.visible = false;
+      } else {
+        const dx = w.target.x - m.position.x;
+        const dz = w.target.y - m.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 1.2) {
+          w.target = pickRandomTarget();
+        } else {
+          m.position.x += (dx / dist) * w.speed * dt;
+          m.position.z += (dz / dist) * w.speed * dt;
+          const rot = Math.atan2(dx, dz);
+          const diff = ((rot - m.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+          m.rotation.y += diff * Math.min(1, dt * 8);
+        }
       }
       // O avatar anima pernas, braços e tronco a partir da sua própria fase.
       m.position.y = 0;
 
       // ——— Saudação ao cruzar ———
-      const dPlayer = Math.hypot(m.position.x - worldBus.playerX, m.position.z - worldBus.playerZ);
       // NPCs muito longe não são desenhados (poupa GPU em telemóveis).
       m.visible = dPlayer < 190;
       if (dPlayer < GREET_DISTANCE) {
-        if (!w.greeted) {
+        if (!talking && !w.greeted) {
           w.greeted = true;
           if (w.bubble) {
             w.bubble.material.map = bubbleTexture('Olá!', 'Quer falar?', '#38bdf8');

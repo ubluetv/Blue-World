@@ -48,6 +48,7 @@ features_last.txt
 .chrome-profile-v5/
 .chrome-check/
 .chrome-prod-smoke/
+.chrome-mobile-check/
 
 # Ficheiros temporários do Windows
 Thumbs.db

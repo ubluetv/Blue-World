@@ -244,7 +244,11 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
     const ride = worldBus.ride;
     const flight = worldBus.flight;
     const inFlight = flight.active;
-    const sprint = inputState.sprint;
+    const analogMagnitude = Math.hypot(inputState.analogX, inputState.analogY);
+    const analogMoving = inputState.analogActive && analogMagnitude > 0.06;
+    const sprint = inputState.sprint || (analogMoving && analogMagnitude > 0.82);
+    // Cumprimento: para durante uns instantes; depois pode andar e falar.
+    const conversationLock = !!worldBus.conversation.npcId && performance.now() < worldBus.conversation.lockedUntil;
     // Colisão ativa: cidade OU interior
     const activeBoxes = worldBus.interior.inside ? ROOM_ALL_BOXES : boxes;
 
@@ -330,26 +334,53 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
       }
     }
 
-    // ——— Controlos de caminhada: W/S andar, A/D virar o corpo ———
-    const forwardInput = seated ? 0 : (inputState.forward ? 1 : 0) - (inputState.backward ? 1 : 0);
-    const turnInput = seated ? 0 : (inputState.left ? 1 : 0) - (inputState.right ? 1 : 0);
+    // ——— Controlos de caminhada ———
+    // Teclado: W/S andam, A/D viram. Telemóvel: joystick analógico suave,
+    // relativo à câmara; a personagem roda e acelera gradualmente.
+    const locked = seated || conversationLock;
+    const forwardInput = locked ? 0 : (inputState.forward ? 1 : 0) - (inputState.backward ? 1 : 0);
+    const turnInput = locked ? 0 : (inputState.left ? 1 : 0) - (inputState.right ? 1 : 0);
     let moving = forwardInput !== 0 && !ride.active && !seated;
 
     if (!ride.active) {
-      // O corpo vira com A/D — a câmara acompanha a nova direção
-      if (turnInput !== 0) {
-        facing.current += turnInput * (isDriving ? 3.3 : TURN_SPEED) * dt;
+      let targetSpeed = 0;
+      const useAnalog = analogMoving && !locked;
+
+      if (useAnalog) {
+        // Câmara olha do ponto atrás do jogador para ele; o "frente" no ecrã
+        // é a direção da câmara projetada no chão.
+        const fwdX = -Math.sin(rig.yaw);
+        const fwdZ = -Math.cos(rig.yaw);
+        const rightX = fwdZ;
+        const rightZ = -fwdX;
+        let dirX = fwdX * inputState.analogY + rightX * inputState.analogX;
+        let dirZ = fwdZ * inputState.analogY + rightZ * inputState.analogX;
+        const dirLen = Math.hypot(dirX, dirZ);
+        if (dirLen > 0.001) {
+          dirX /= dirLen;
+          dirZ /= dirLen;
+          const desired = Math.atan2(dirX, dirZ);
+          const diff = ((desired - facing.current + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+          facing.current += diff * Math.min(1, dt * 12);
+          const base = isDriving ? 24 : sprint ? RUN_SPEED : WALK_SPEED;
+          targetSpeed = base * analogMagnitude;
+        }
+      } else {
+        // O corpo vira com A/D — a câmara acompanha a nova direção
+        if (turnInput !== 0) {
+          facing.current += turnInput * (isDriving ? 3.3 : TURN_SPEED) * dt;
+        }
+        targetSpeed = forwardInput !== 0
+          ? (isDriving ? 24 : sprint ? RUN_SPEED : WALK_SPEED) * (forwardInput < 0 ? 0.55 : 1) * forwardInput
+          : 0;
       }
 
       // Aceleração / travagem suave — o personagem não para nem arranca
       // instantaneamente, o que dá peso e fluidez ao movimento.
-      const targetSpeed = forwardInput !== 0
-        ? (isDriving ? 24 : sprint ? RUN_SPEED : WALK_SPEED) * (forwardInput < 0 ? 0.55 : 1) * forwardInput
-        : 0;
       moveSpeed.current = THREE.MathUtils.lerp(
         moveSpeed.current,
         targetSpeed,
-        Math.min(1, dt * (forwardInput !== 0 ? 4.5 : 8))
+        Math.min(1, dt * (targetSpeed !== 0 ? 5.5 : 9))
       );
       const speed = moveSpeed.current;
       moving = !seated && !ride.active && Math.abs(speed) > 0.35;
@@ -391,8 +422,8 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
       g.rotation.y = facing.current;
     }
 
-    // Pulo + gravidade (não pula a conduzir, em viagem ou sentado)
-    if (inputState.jump && grounded.current && !isDriving && !ride.active && !seated) {
+    // Pulo + gravidade (não pula a conduzir, em viagem, sentado ou a cumprimentar)
+    if (inputState.jump && grounded.current && !isDriving && !ride.active && !seated && !conversationLock) {
       velocityY.current = JUMP_FORCE;
       grounded.current = false;
     }
@@ -442,7 +473,9 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
 
     // ——— A câmara cola-se atrás do personagem (facing + π) ———
     // Enquanto o jogador não arrastar o rato, acompanha sempre a direção do corpo.
-    if (!inside && !ride.active) {
+    // Com o joystick, a câmara fica estável para o polegar não fazer o cidadão
+    // andar em círculos; volta a alinhar quando largas a alavanca.
+    if (!inside && !ride.active && !analogMoving) {
       const sinceUser = performance.now() - camUser.current;
       if (sinceUser > 1200) {
         const targetYaw = facing.current + Math.PI;

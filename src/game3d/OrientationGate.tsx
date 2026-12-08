@@ -11,7 +11,7 @@
  * Em retrato o jogo continua jogável (o HUD adapta-se); o aviso pode ser
  * dispensado e reaberto pelo menu ou pelo botão "📱 Ecrã".
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDeviceProfile, requestLandscapeMode, isFullscreen } from './deviceProfile';
 
 const PORTRAIT_KEY = 'bw-orientation-portrait-ok';
@@ -45,6 +45,8 @@ export function OrientationGate() {
   const [manualOpen, setManualOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const autoTried = useRef(false);
+  const busyRef = useRef(false);
 
   useEffect(() => {
     const onOpen = () => {
@@ -58,6 +60,32 @@ export function OrientationGate() {
   const phonePortrait = device.kind === 'phone' && device.orientation === 'portrait';
   const show = phonePortrait && (manualOpen || !portraitOk);
 
+  const activateLandscape = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    autoTried.current = true;
+    setBusy(true);
+    setMessage(null);
+    const result = await requestLandscapeMode();
+    busyRef.current = false;
+    setBusy(false);
+
+    if (result.ok) {
+      try {
+        localStorage.setItem(PORTRAIT_KEY, '1');
+      } catch {}
+      setPortraitOk(true);
+      setManualOpen(false);
+      setMessage(null);
+      return;
+    }
+
+    setMessage(
+      result.message ||
+        'O sistema não deixou bloquear a rotação. Roda o telemóvel para a horizontal — o jogo adapta-se automaticamente.'
+    );
+  };
+
   // Se o telemóvel já está na horizontal, o aviso deixa de fazer sentido.
   useEffect(() => {
     if (!phonePortrait) {
@@ -65,6 +93,17 @@ export function OrientationGate() {
       setMessage(null);
     }
   }, [phonePortrait]);
+
+  // PWA instalada: tenta logo entrar em horizontal. No browser normal o
+  // primeiro toque no ecrã faz a tentativa (os browsers exigem um gesto).
+  useEffect(() => {
+    if (!phonePortrait || portraitOk || !device.standalone) return;
+    const timer = window.setTimeout(() => {
+      if (!autoTried.current) void activateLandscape();
+    }, 450);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phonePortrait, portraitOk, device.standalone]);
 
   if (!show) {
     // Aviso pequeno para quem escolheu continuar em retrato.
@@ -94,30 +133,17 @@ export function OrientationGate() {
     setMessage(null);
   };
 
-  const activateLandscape = async () => {
-    setBusy(true);
-    setMessage(null);
-    const result = await requestLandscapeMode();
-    setBusy(false);
-
-    if (result.ok) {
-      try {
-        localStorage.setItem(PORTRAIT_KEY, '1');
-      } catch {}
-      setPortraitOk(true);
-      setManualOpen(false);
-      setMessage(null);
-      return;
-    }
-
-    setMessage(
-      result.message ||
-        'O sistema não deixou bloquear a rotação. Roda o telemóvel para a horizontal — o jogo adapta-se automaticamente.'
-    );
-  };
-
   return (
-    <div className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/97 backdrop-blur-lg px-5 py-6 overflow-y-auto">
+    <div
+      className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/97 backdrop-blur-lg px-5 py-6 overflow-y-auto"
+      onPointerDown={(event) => {
+        const target = event.target as HTMLElement;
+        if (target.closest('[data-bw-continue]') || target.closest('[data-bw-manual-close]')) return;
+        if (autoTried.current) return;
+        autoTried.current = true;
+        void activateLandscape();
+      }}
+    >
       <div className="w-full max-w-sm text-center">
         {/* Logótipo */}
         <div className="mb-5 flex items-center justify-center gap-2">
@@ -181,6 +207,7 @@ export function OrientationGate() {
 
         <button
           onClick={continuePortrait}
+          data-bw-continue="true"
           className="mt-2.5 w-full py-3 rounded-2xl bg-slate-900/80 border border-slate-700 text-slate-300 font-bold text-sm hover:border-slate-500 active:scale-[0.98] transition"
         >
           Continuar em retrato
@@ -189,7 +216,7 @@ export function OrientationGate() {
         <p className="mt-4 text-[10px] text-slate-500 leading-relaxed">
           {isFullscreen()
             ? 'Ecrã inteiro ativo. Se rodares o telemóvel, o jogo acompanha.'
-            : 'O navegador só permite mudar a orientação depois de tocares no botão. Podes voltar a este ecrã no menu ☰ → Ecrã.'}
+            : 'Toca em qualquer lado para tentar ativar o ecrã horizontal. O navegador só permite mudar a orientação depois de um toque. Podes voltar a este ecrã no menu ☰ → Ecrã.'}
         </p>
       </div>
     </div>

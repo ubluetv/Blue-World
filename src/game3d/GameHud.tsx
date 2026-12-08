@@ -24,6 +24,8 @@ import { useSocial, unreadCount } from '../net/socialStore';
 import { apiUrl } from '../config/server';
 import { currentDimension, type WorldDimension } from './dimensions';
 import { useDeviceProfile } from './deviceProfile';
+import { TouchJoystick } from './TouchJoystick';
+import { VoicePtt } from './VoicePtt';
 
 const DPAD_BTN: Record<InputKey, { label: string; cls: string }> = {
   forward: { label: '▲', cls: 'col-start-2 row-start-1' },
@@ -43,6 +45,7 @@ export function GameHud() {
   const phoneUnread = unreadCount(social);
   const isPhone = device.kind === 'phone';
   const isPhonePortrait = isPhone && device.orientation === 'portrait';
+  const isPhoneLandscape = isPhone && device.orientation === 'landscape';
   const [showModals, setShowModals] = useState<string | null>(null);
   const [showChat, setShowChat] = useState(false);
   const [chatMsg, setChatMsg] = useState('');
@@ -242,7 +245,13 @@ export function GameHud() {
         <Minimap
           targetLocationId={currentObjective?.targetLocationId || null}
           missionLabel={currentObjective?.label}
-          className={isPhonePortrait ? 'w-[92px] h-[92px] md:w-[164px] md:h-[164px]' : 'w-[132px] h-[132px] md:w-[164px] md:h-[164px]'}
+          className={
+            isPhonePortrait
+              ? 'w-[92px] h-[92px] md:w-[164px] md:h-[164px]'
+              : isPhoneLandscape
+                ? 'w-[108px] h-[108px] md:w-[164px] md:h-[164px]'
+                : 'w-[132px] h-[132px] md:w-[164px] md:h-[164px]'
+          }
         />
       </div>
 
@@ -264,30 +273,42 @@ export function GameHud() {
         <ProfessionPanel />
       </div>
 
-      {/* D-pad em tela */}
-      <div className="absolute bottom-3 left-3 md:bottom-6 md:left-6 z-20 pointer-events-auto select-none">
-        <div className="grid grid-cols-3 grid-rows-3 gap-1.5 bg-slate-950/85 backdrop-blur-md p-2 md:p-2.5 rounded-2xl border border-cyan-500/40 shadow-2xl">
-          {(['forward', 'left', 'backward', 'right'] as InputKey[]).map((k) => (
-            <button key={k} {...hold(k)}
-              className={`${DPAD_BTN[k].cls} w-10 h-10 md:w-12 md:h-12 rounded-xl bg-slate-900 border-2 border-cyan-500/40 text-cyan-300 font-black text-lg flex items-center justify-center active:bg-cyan-400 active:text-slate-950 active:scale-95 transition touch-none`}>
-              {DPAD_BTN[k].label}
+      {/* D-pad em tela (computador) */}
+      {!device.touch && (
+        <div className="absolute bottom-3 left-3 md:bottom-6 md:left-6 z-20 pointer-events-auto select-none" data-bw-dpad="true">
+          <div className="grid grid-cols-3 grid-rows-3 gap-1.5 bg-slate-950/85 backdrop-blur-md p-2 md:p-2.5 rounded-2xl border border-cyan-500/40 shadow-2xl">
+            {(['forward', 'left', 'backward', 'right'] as InputKey[]).map((k) => (
+              <button key={k} {...hold(k)}
+                className={`${DPAD_BTN[k].cls} w-10 h-10 md:w-12 md:h-12 rounded-xl bg-slate-900 border-2 border-cyan-500/40 text-cyan-300 font-black text-lg flex items-center justify-center active:bg-cyan-400 active:text-slate-950 active:scale-95 transition touch-none`}>
+                {DPAD_BTN[k].label}
+              </button>
+            ))}
+            <button {...hold('jump')}
+              className="col-start-3 row-start-3 w-10 h-10 md:w-12 md:h-12 rounded-xl bg-blue-900 border-2 border-blue-500/50 text-blue-200 font-black text-sm flex items-center justify-center active:bg-blue-500 active:text-white active:scale-95 transition touch-none">
+              {DPAD_BTN.jump.label}
             </button>
-          ))}
-          <button {...hold('jump')}
-            className="col-start-3 row-start-3 w-10 h-10 md:w-12 md:h-12 rounded-xl bg-blue-900 border-2 border-blue-500/50 text-blue-200 font-black text-sm flex items-center justify-center active:bg-blue-500 active:text-white active:scale-95 transition touch-none">
-            {DPAD_BTN.jump.label}
-          </button>
-          <button {...hold('sprint')}
-            className="col-start-3 row-start-1 w-10 h-10 md:w-12 md:h-12 rounded-xl bg-amber-900 border-2 border-amber-500/50 text-amber-200 font-black text-base flex items-center justify-center active:bg-amber-500 active:text-white active:scale-95 transition touch-none">
-            {DPAD_BTN.sprint.label}
-          </button>
+            <button {...hold('sprint')}
+              className="col-start-3 row-start-1 w-10 h-10 md:w-12 md:h-12 rounded-xl bg-amber-900 border-2 border-amber-500/50 text-amber-200 font-black text-base flex items-center justify-center active:bg-amber-500 active:text-white active:scale-95 transition touch-none">
+              {DPAD_BTN.sprint.label}
+            </button>
+          </div>
+          <div className="mt-1 hidden md:block text-[9px] text-cyan-400/70 font-mono text-center">W/S andar • A/D virar • ⚡ correr • ⤒ pular • V falar</div>
         </div>
-        <div className="mt-1 hidden md:block text-[9px] text-cyan-400/70 font-mono text-center">W/S andar • A/D virar • ⚡ correr • ⤒ pular</div>
-      </div>
+      )}
+
+      {/* Joystick analógico redondo (telemóvel/tablet) */}
+      {device.touch && (
+        <div className="absolute bottom-3 left-3 md:bottom-5 md:left-5 z-20 pointer-events-auto">
+          <TouchJoystick />
+        </div>
+      )}
+
+      {/* Voz de proximidade — botão no telemóvel, tecla V no computador */}
+      <VoicePtt touch={device.touch} />
 
       {/* Chat */}
       {showChat && (
-        <div className="absolute bottom-3 left-3 right-3 md:bottom-6 md:left-44 md:right-auto z-20 pointer-events-auto w-auto md:w-72 bg-slate-950/95 backdrop-blur-md rounded-2xl border border-cyan-500/40 shadow-2xl overflow-hidden">
+        <div className={`absolute left-3 right-3 z-20 pointer-events-auto w-auto md:w-72 bg-slate-950/95 backdrop-blur-md rounded-2xl border border-cyan-500/40 shadow-2xl overflow-hidden ${device.touch ? 'bottom-[9.6rem] md:bottom-6 md:left-44 md:right-auto' : 'bottom-3 md:bottom-6 md:left-44 md:right-auto'}`}>
           <form
             onSubmit={(e) => {
               e.preventDefault();

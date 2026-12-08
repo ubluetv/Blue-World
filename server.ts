@@ -585,6 +585,35 @@ io.on('connection', (socket) => {
     socket.to(`city:${payload.cityId || 'blue-city'}`).emit('player:action', payload);
   });
 
+  // Voz de proximidade: PCM 16 kHz em base64, relay só para a mesma cidade.
+  // O servidor não guarda áudio; apenas encaminha enquanto a tecla V está premida.
+  socket.on('voice:chunk', (payload: { seq?: number; data?: string }) => {
+    const pid = socket.data.playerId;
+    const p = pid ? players.get(pid) : null;
+    if (!p) return;
+    const data = typeof payload?.data === 'string' ? payload.data : '';
+    if (!data || data.length > 64000) return;
+    socket.to(`city:${p.cityId}`).emit('voice:chunk', {
+      playerId: p.id,
+      name: p.name,
+      x: p.x,
+      z: p.z,
+      seq: Number(payload?.seq) || 0,
+      data,
+    });
+  });
+
+  socket.on('voice:state', (payload: { talking?: boolean }) => {
+    const pid = socket.data.playerId;
+    const p = pid ? players.get(pid) : null;
+    if (!p) return;
+    socket.to(`city:${p.cityId}`).emit('voice:state', {
+      playerId: p.id,
+      name: p.name,
+      talking: !!payload?.talking,
+    });
+  });
+
   socket.on('disconnect', (reason) => {
     socketConnections.dec();
     const pid = socket.data.playerId;

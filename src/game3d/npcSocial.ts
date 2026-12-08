@@ -375,3 +375,145 @@ export function relationshipBenefit(v: number): string {
   if (v >= 25) return '👋 Cumprimenta-te com o nome';
   return '🔒 Conversa mais difícil';
 }
+
+/** Sobe a relação em pequenos passos (conversa por texto/voz). */
+export function addRelationship(npcId: string, delta = 2): number {
+  const next = Math.max(0, Math.min(100, getRelationship(npcId) + delta));
+  setRelationship(npcId, next);
+  return next;
+}
+
+type ChatContext = {
+  name?: string;
+  profession?: string;
+  greeting?: string;
+  topics?: string[];
+};
+
+function pick<T>(arr: T[], seed: number): T {
+  return arr[Math.abs(seed) % Math.max(1, arr.length)];
+}
+
+/**
+ * Resposta de conversa do NPC. Usa a persona, o objetivo de vida e o que o
+ * jogador escreveu (ou ditou). Não precisa de internet nem de LLM.
+ */
+export function npcChatReply(npcId: string, text: string, context: ChatContext = {}): string {
+  const clean = (text || '').trim();
+  const p = clean.toLowerCase();
+  const persona = personaById(npcId.replace('interior-', ''));
+  const name = context.name || persona?.name || 'Cidadão Blue';
+  const profession = context.profession || persona?.profession || 'cidadão';
+  const life = NPC_LIVES[npcId.replace('interior-', '')];
+  const topics = context.topics || persona?.topics || [
+    'A cidade está cheia de oportunidades para quem trabalha.',
+    'Blue City cresce todos os dias — e o comércio cresce com ela.',
+    'Se precisares de ajuda, passa pelo Centro.',
+  ];
+  const seed = Array.from(clean).reduce((a, c) => a + c.charCodeAt(0), 0) + clean.length;
+
+  if (!clean) return 'Diz-me o que tens em mente.';
+
+  if (/^(olá|ola|oi|bom dia|boa tarde|boa noite|hey|e aí|e ai)\b/i.test(p)) {
+    return pick([
+      `Olá! Sou ${name}, ${profession}. Que bom ver-te por aqui.`,
+      `Olá! Estava mesmo a pensar em falar contigo. Como está o teu dia em Blue City?`,
+      `Bom te ver! A cidade anda viva hoje. Em que te posso ajudar?`,
+    ], seed);
+  }
+
+  if (/(tudo bem|como estás|como estas|como vai|estás bem|estas bem)/i.test(p)) {
+    return pick([
+      'Vou andando, com muito trabalho e boa disposição. E tu?',
+      'Estou bem, obrigado. A cidade não para e eu também não.',
+      'Dia cheio, mas nada que não se resolva com um bom café. E contigo?',
+    ], seed);
+  }
+
+  if (/(trabalho|emprego|contratar|contrata|vaga|salário|salario|carreira)/i.test(p)) {
+    return pick([
+      `Há sempre trabalho em Blue City. A minha área é ${profession.toLowerCase()} e não faltam desafios.`,
+      'Se procuras emprego, vê os anúncios do Mercado e fala com os comerciantes do Centro. Quem aparece cedo arranja lugar.',
+      'Trabalho honesto dá reputação. E reputação abre portas nesta cidade.',
+    ], seed);
+  }
+
+  if (/(casa|terreno|comprar|alugar|construir|imóvel|imovel|moradia)/i.test(p)) {
+    return pick([
+      'Terreno é o melhor começo. Vai ao Cartório de Terrenos e escolhe uma zona com movimento.',
+      'Comprar casa muda a vida de qualquer cidadão. Eu ando a juntar para a minha — é o meu objetivo.',
+      'Construir no teu próprio terreno vale mais do que alugar para sempre. O Banco Blue ajuda com o crédito.',
+    ], seed);
+  }
+
+  if (/(dinheiro|negócio|negocio|empresa|investir|investimento|lucro|bc|banco)/i.test(p)) {
+    return pick([
+      'Começa pequeno, reinveste o lucro e não gastes tudo no primeiro mês. Foi assim que muitos aqui cresceram.',
+      `Na minha profissão (${profession.toLowerCase()}) o segredo é manter stock e clientes fiéis. Se precisares de contactos, posso apresentar-te alguns.`,
+      'O Mercado dos Comerciantes é onde se fecham os melhores negócios. Põe um anúncio e vê a procura.',
+    ], seed);
+  }
+
+  if (/(presidente|presidência|presidencia|política|politica|eleição|eleicao|votar|prefeitura)/i.test(p)) {
+    return pick([
+      'A Presidência exige 250.000 BC e uma reputação de 70. Não é para qualquer um — mas tu pareces ter ambição.',
+      'A cidade precisa de gente que construa, não só de gente que prometa. Se te candidatares, fala com os comerciantes.',
+      'Eu voto em quem aparece na rua e ouve os cidadãos. A política começa no café da esquina.',
+    ], seed);
+  }
+
+  if (/(carro|táxi|taxi|conduzir|stand|transporte|viagem)/i.test(p)) {
+    return pick([
+      'Um carro ajuda, mas o táxi também serve. O stand fica perto do Centro — há modelos para todos os bolsos.',
+      'Se conduzires com cuidado, evitas multas. A polícia anda atenta aos carros roubados.',
+      'Transporte é o pulmão da cidade. Sem logística, as lojas ficam sem stock.',
+    ], seed);
+  }
+
+  if (/(igreja|missa|sermão|sermao|padre|fé|fe|rezar)/i.test(p)) {
+    return pick([
+      'A igreja no Centro abre todos os dias. Há um sermão em português de Portugal que vale a pena ouvir.',
+      'Nem só de negócios vive o cidadão. Passa pela igreja e ouve o sermão — faz bem à alma.',
+      'A fé dá força para os dias difíceis. E esta cidade tem dias difíceis, como todas.',
+    ], seed);
+  }
+
+  if (/(amigo|amizade|família|familia|social|conversar|falar)/i.test(p)) {
+    return pick([
+      'Gosto de conhecer gente nova. Quanto mais falarmos, melhor nos conhecemos.',
+      'A amizade nesta cidade vale mais do que muitos contratos. Conta comigo.',
+      'Se precisares de alguém para falar, estou por aqui. Blue City é melhor com vizinhos.',
+    ], seed);
+  }
+
+  if (/(adeus|tchau|xau|até logo|ate logo|até breve|ate breve|boa noite|fica bem)/i.test(p)) {
+    return pick([
+      'Até à próxima! Passa bem e não te esqueças de voltar.',
+      'Fica bem. A cidade está sempre aqui quando precisares.',
+      'Até logo! Foi bom falar contigo.',
+    ], seed);
+  }
+
+  if (/(obrigado|obrigada|gosto de ti|gostas de mim|bonito|bonita|elogio)/i.test(p)) {
+    return pick([
+      'Obrigado! Também gosto de falar contigo. Já se nota que és boa gente.',
+      'Fico contente por ouvir isso. Nesta cidade, um elogio sincero vale ouro.',
+      'Obrigado! Trata bem de ti — e da cidade.',
+    ], seed);
+  }
+
+  if (/\?/.test(p)) {
+    return pick([
+      `Boa pergunta. Pelo que sei, ${profession.toLowerCase()} em Blue City depende de reputação e de contactos.`,
+      `Não tenho a certeza absoluta, mas o melhor é perguntares no Centro. Eu diria que ${life?.needs || 'a cidade recompensa quem participa'}.`,
+      'Deixa-me pensar… A minha experiência diz-me que devemos começar pelo básico: terreno, trabalho e boas relações.',
+    ], seed);
+  }
+
+  // Conversa livre: usa os tópicos da persona e o objetivo de vida.
+  if (life && Math.random() < 0.35) {
+    return `${pick(topics, seed)} Sabes, o meu objetivo é: ${life.goal}`;
+  }
+  return pick(topics, seed);
+}
+
