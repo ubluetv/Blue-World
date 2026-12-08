@@ -23,6 +23,7 @@ import { rankFor } from '../config/economy';
 import { useSocial, unreadCount } from '../net/socialStore';
 import { apiUrl } from '../config/server';
 import { currentDimension, type WorldDimension } from './dimensions';
+import { useDeviceProfile } from './deviceProfile';
 
 const DPAD_BTN: Record<InputKey, { label: string; cls: string }> = {
   forward: { label: '▲', cls: 'col-start-2 row-start-1' },
@@ -36,9 +37,12 @@ const DPAD_BTN: Record<InputKey, { label: string; cls: string }> = {
 
 export function GameHud() {
   const { player, selectedCityId, cities, citizenId, virtualProducts, currentMission, currentObjective, inGameHour, authUser, setActiveModal, openPhone }: any = useGame();
+  const device = useDeviceProfile();
   const city = cities.find((c: any) => c.id === selectedCityId) || cities[0];
   const social = useSocial();
   const phoneUnread = unreadCount(social);
+  const isPhone = device.kind === 'phone';
+  const isPhonePortrait = isPhone && device.orientation === 'portrait';
   const [showModals, setShowModals] = useState<string | null>(null);
   const [showChat, setShowChat] = useState(false);
   const [chatMsg, setChatMsg] = useState('');
@@ -160,7 +164,7 @@ export function GameHud() {
     <>
       {/* TOP LEFT: chip de status minimalista */}
       <div className="absolute top-4 left-4 z-20 flex flex-col items-start gap-2 pointer-events-auto">
-        <div className="flex items-center gap-2 bg-slate-950/90 backdrop-blur-md px-3 py-1.5 rounded-xl border border-cyan-500/40 text-[11px] shadow-xl">
+        <div className="flex items-center gap-2 max-w-[calc(100vw-2rem)] bg-slate-950/90 backdrop-blur-md px-2.5 py-1.5 rounded-xl border border-cyan-500/40 text-[11px] shadow-xl">
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
           <span className="font-black text-cyan-300 uppercase tracking-wider">{city.name}</span>
           <span className="hidden sm:inline w-[1px] h-3.5 bg-slate-700" />
@@ -234,17 +238,19 @@ export function GameHud() {
       </div>
 
       {/* Minimapa (topo-direita, abaixo do Menu) */}
-      <div className="absolute top-[4.2rem] right-2 md:right-4 z-20 pointer-events-none">
+      <div className={`absolute z-20 pointer-events-none ${isPhonePortrait ? 'top-[7rem] right-2' : 'top-[4.2rem] right-2 md:right-4'}`}>
         <Minimap
           targetLocationId={currentObjective?.targetLocationId || null}
           missionLabel={currentObjective?.label}
-          className="w-[132px] h-[132px] md:w-[164px] md:h-[164px]"
+          className={isPhonePortrait ? 'w-[92px] h-[92px] md:w-[164px] md:h-[164px]' : 'w-[132px] h-[132px] md:w-[164px] md:h-[164px]'}
         />
       </div>
 
       {/* Tracker de missão (topo-esquerda, abaixo do HUD e dos atalhos) */}
-      <div className="absolute top-[9.4rem] left-2 md:left-4 z-20 pointer-events-none w-[min(300px,calc(100vw-1.5rem))]">
-        <MissionTracker />
+      <div className={`absolute z-20 pointer-events-none ${isPhonePortrait ? 'top-[12.5rem] left-2' : 'top-[9.4rem] left-2 md:left-4'}`}>
+        <div className={isPhonePortrait ? 'w-[min(280px,calc(100vw-10.5rem))]' : undefined}>
+          <MissionTracker />
+        </div>
       </div>
 
       {/* Painel de conversa com NPC (pode conversar a caminho) */}
@@ -254,7 +260,7 @@ export function GameHud() {
       <div className="absolute bottom-24 right-2 md:right-4 z-20 pointer-events-none hidden md:block">
         <ProfessionPanel />
       </div>
-      <div className="absolute bottom-24 right-2 md:hidden z-20 pointer-events-none w-[calc(100vw-1rem)] max-w-[300px]">
+      <div className={`absolute z-20 pointer-events-none w-[calc(100vw-1rem)] max-w-[300px] ${isPhonePortrait ? 'bottom-44 left-1/2 -translate-x-1/2 md:hidden' : 'bottom-24 right-2 md:hidden'}`}>
         <ProfessionPanel />
       </div>
 

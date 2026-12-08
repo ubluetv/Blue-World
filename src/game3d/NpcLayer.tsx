@@ -12,11 +12,10 @@ import * as THREE from 'three';
 import { worldBus } from './worldBus';
 import { NPC_PERSONAS, GENERIC_GREETINGS, type NpcPersona } from './npcSocial';
 import { bubbleTexture } from './textures';
+import { NpcAvatar, npcVariantFor } from './NpcAvatar';
 
 type Walker = {
   mesh?: THREE.Group;
-  legL?: THREE.Mesh;
-  legR?: THREE.Mesh;
   bubble?: THREE.Sprite;
   target: THREE.Vector2;
   speed: number;
@@ -64,15 +63,12 @@ export function NpcLayer() {
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.1);
-    const t = state.clock.elapsedTime;
 
     if (!initialized.current && container.current) {
       container.current.children.forEach((child, i) => {
         const w = walkers[i];
         if (w) {
           w.mesh = child as THREE.Group;
-          w.legL = child.getObjectByName('legL') as THREE.Mesh;
-          w.legR = child.getObjectByName('legR') as THREE.Mesh;
           w.bubble = child.getObjectByName('bubble') as THREE.Sprite;
           const start = pickRandomTarget();
           child.position.set(start.x, 0, start.y);
@@ -99,15 +95,13 @@ export function NpcLayer() {
         const diff = ((rot - m.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
         m.rotation.y += diff * Math.min(1, dt * 8);
       }
-      // Passeio de caminhada + bob
-      const bob = Math.abs(Math.sin(t * 6 + w.phase)) * 0.08;
-      const swing = Math.sin(t * 6 + w.phase) * 0.5;
-      if (w.legL) w.legL.rotation.x = swing;
-      if (w.legR) w.legR.rotation.x = -swing;
-      m.position.y = bob;
+      // O avatar anima pernas, braços e tronco a partir da sua própria fase.
+      m.position.y = 0;
 
       // ——— Saudação ao cruzar ———
       const dPlayer = Math.hypot(m.position.x - worldBus.playerX, m.position.z - worldBus.playerZ);
+      // NPCs muito longe não são desenhados (poupa GPU em telemóveis).
+      m.visible = dPlayer < 190;
       if (dPlayer < GREET_DISTANCE) {
         if (!w.greeted) {
           w.greeted = true;
@@ -154,85 +148,23 @@ export function NpcLayer() {
   return (
     <group ref={container}>
       {walkers.map((w, i) => (
-        <group key={`npc-${i}`} scale={[1, 0.94 + (i % 4) * 0.035, 1]}>
+        <group key={`npc-${i}`}>
           {/* Balão de saudação */}
-          <sprite name="bubble" position={[0, 2.25, 0]} scale={[3.4, 1.28, 1]} visible={false}>
+          <sprite name="bubble" position={[0, 2.08, 0]} scale={[3.1, 1.16, 1]} visible={false}>
             <spriteMaterial map={bubbleTexture('Olá!', 'Quer falar?', '#38bdf8')} transparent depthWrite={false} toneMapped={false} />
           </sprite>
 
-          {/* torso */}
-          <mesh castShadow position={[0, 1.06, 0]}>
-            <capsuleGeometry args={[0.24, 0.46, 6, 12]} />
-            <meshStandardMaterial color={w.color} roughness={0.6} />
-          </mesh>
-          {/* cabeça + cabelo */}
-          <mesh castShadow position={[0, 1.53, 0]}>
-            <sphereGeometry args={[0.17, 16, 12]} />
-            <meshStandardMaterial color={w.persona.skin} roughness={0.7} />
-          </mesh>
-          <mesh position={[0, 1.63, -0.01]} scale={[1, 0.62, 1]}>
-            <sphereGeometry args={[0.18, 14, 10]} />
-            <meshStandardMaterial color={w.persona.hair} roughness={0.9} />
-          </mesh>
-          {/* Óculos */}
-          {w.persona.glasses && (
-            <group position={[0, 1.55, 0.13]}>
-              {[-0.07, 0.07].map((gx, k) => (
-                <mesh key={k} position={[gx, 0, 0]}>
-                  <torusGeometry args={[0.055, 0.014, 6, 14]} />
-                  <meshStandardMaterial color="#111827" metalness={0.6} roughness={0.3} />
-                </mesh>
-              ))}
-              <mesh position={[0, 0, 0]}>
-                <boxGeometry args={[0.045, 0.012, 0.012]} />
-                <meshStandardMaterial color="#111827" metalness={0.6} roughness={0.3} />
-              </mesh>
-            </group>
-          )}
-          {/* boné / chapéu */}
-          {w.persona.cap && (
-            <group position={[0, 1.7, 0]}>
-              <mesh><cylinderGeometry args={[0.19, 0.19, 0.09, 12]} /><meshStandardMaterial color={w.color} roughness={0.6} /></mesh>
-              <mesh position={[0, -0.02, 0.13]}><boxGeometry args={[0.3, 0.03, 0.18]} /><meshStandardMaterial color={w.color} roughness={0.6} /></mesh>
-            </group>
-          )}
-          {/* braços */}
-          <mesh castShadow position={[-0.31, 1.06, 0]} rotation={[0, 0, 0.12]}>
-            <capsuleGeometry args={[0.075, 0.4, 4, 8]} />
-            <meshStandardMaterial color={w.color} roughness={0.65} />
-          </mesh>
-          <mesh castShadow position={[0.31, 1.06, 0]} rotation={[0, 0, -0.12]}>
-            <capsuleGeometry args={[0.075, 0.4, 4, 8]} />
-            <meshStandardMaterial color={w.color} roughness={0.65} />
-          </mesh>
-          {/* mochila / pasta */}
-          {i % 6 === 2 && (
-            <mesh castShadow position={[0, 1.02, -0.24]}>
-              <boxGeometry args={[0.3, 0.42, 0.16]} />
-              <meshStandardMaterial color="#334155" roughness={0.7} />
-            </mesh>
-          )}
-          {/* pernas (pivô na anca) */}
-          <group name="legL" position={[-0.11, 0.82, 0]}>
-            <mesh castShadow position={[0, -0.34, 0]}>
-              <capsuleGeometry args={[0.085, 0.5, 4, 8]} />
-              <meshStandardMaterial color="#1e293b" roughness={0.8} />
-            </mesh>
-            <mesh castShadow position={[0, -0.62, 0.06]}>
-              <boxGeometry args={[0.16, 0.1, 0.28]} />
-              <meshStandardMaterial color="#0f172a" />
-            </mesh>
-          </group>
-          <group name="legR" position={[0.11, 0.82, 0]}>
-            <mesh castShadow position={[0, -0.34, 0]}>
-              <capsuleGeometry args={[0.085, 0.5, 4, 8]} />
-              <meshStandardMaterial color="#1e293b" roughness={0.8} />
-            </mesh>
-            <mesh castShadow position={[0, -0.62, 0.06]}>
-              <boxGeometry args={[0.16, 0.1, 0.28]} />
-              <meshStandardMaterial color="#0f172a" />
-            </mesh>
-          </group>
+          <NpcAvatar
+            seed={`${w.persona.id}-${i}`}
+            skin={w.persona.skin}
+            hair={w.persona.hair}
+            shirt={w.persona.color}
+            variant={npcVariantFor(w.persona.profession)}
+            glasses={w.persona.glasses}
+            cap={w.persona.cap}
+            phase={w.phase}
+            scale={0.98}
+          />
         </group>
       ))}
     </group>

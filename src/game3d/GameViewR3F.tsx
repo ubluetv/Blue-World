@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { World } from './World';
 import { GameHud } from './GameHud';
 import { ActionDock } from './ActionDock';
+import { OrientationGate } from './OrientationGate';
 import { MissionRunner } from './MissionRunner';
 import { TutorialOverlay, shouldShowTutorial } from '../components/TutorialOverlay';
 import { ReceptionOverlay } from '../components/ReceptionOverlay';
@@ -52,6 +53,7 @@ export function GameViewR3F() {
       <World />
       <GameHud />
       <ActionDock />
+      <OrientationGate />
       <ReceptionOverlay />
       <ChurchSermonOverlay />
       <NewcomerToast />

@@ -79,6 +79,39 @@ body {
   animation: bw-float 3s ease-in-out infinite;
 }
 
+/* ——— Ecrã de orientação (telemóvel em retrato) ——— */
+@keyframes bw-rotate-phone {
+  0%,
+  14% {
+    transform: rotate(0deg);
+  }
+  38%,
+  66% {
+    transform: rotate(90deg);
+  }
+  90%,
+  100% {
+    transform: rotate(0deg);
+  }
+}
+.bw-rotate-phone {
+  transform-origin: center;
+  animation: bw-rotate-phone 2.8s ease-in-out infinite;
+}
+
+/* Em telemóvel, o jogo ocupa sempre o ecrã inteiro (sem barras do browser). */
+html[data-bw-device='phone'],
+html[data-bw-device='tablet'] {
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* O canvas nunca deve ser arrastado como uma imagem. */
+#bw-canvas-root canvas {
+  touch-action: none;
+  -webkit-user-drag: none;
+}
+
 /* ---------- Animações globais ---------- */
 @media (prefers-reduced-motion: reduce) {
   *,

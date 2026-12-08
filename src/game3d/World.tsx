@@ -35,6 +35,7 @@ import { worldBus } from './worldBus';
 import { getDayCycle, type DayCycle } from './dayCycle';
 import { getWeather, getFogTarget } from './weather';
 import { loadQuality, QUALITY_PRESETS, type QualityLevel } from './graphicsQuality';
+import { useDeviceProfile } from './deviceProfile';
 
 /** Malha do sol usada pelo efeito de raios de luz (GodRays). */
 export const sunMesh = new THREE.Mesh(
@@ -399,6 +400,36 @@ function PostFX({ quality }: { quality: QualityLevel }) {
   );
 }
 
+// ---------- Câmara adaptativa ----------
+/**
+ * Ajusta o campo de visão ao dispositivo/orientação:
+ *  • telemóvel em retrato precisa de mais FOV vertical para não ficar com um
+ *    "túnel" estreito;
+ *  • telemóvel/tablet na horizontal mantém um FOV natural;
+ *  • desktop fica nos 55° originais.
+ */
+function AdaptiveCamera() {
+  const device = useDeviceProfile();
+  const { camera, size } = useThree();
+
+  useEffect(() => {
+    const cam = camera as THREE.PerspectiveCamera;
+    if (typeof cam.fov !== 'number') return;
+
+    const portrait = device.orientation === 'portrait';
+    let fov = 55;
+    if (device.kind === 'phone') fov = portrait ? 76 : 58;
+    else if (device.kind === 'tablet') fov = portrait ? 66 : 60;
+
+    if (Math.abs(cam.fov - fov) > 0.01) {
+      cam.fov = fov;
+      cam.updateProjectionMatrix();
+    }
+  }, [camera, device.kind, device.orientation, size.width, size.height]);
+
+  return null;
+}
+
 // ---------- Canvas ----------
 function CanvasRoot({ lowPower }: { lowPower: boolean }) {
   const { gl } = useThree();
@@ -442,6 +473,7 @@ export function World() {
         }}
       >
         <CanvasRoot lowPower={lowPower} />
+        <AdaptiveCamera />
         <SkyAndFog />
         <Lights lowPower={lowPower || !preset.shadows} />
         <ProceduralSky cycle={cycle} />

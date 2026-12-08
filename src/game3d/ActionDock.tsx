@@ -24,14 +24,17 @@ import { AdSlotsModal } from '../components/AdSlotsModal';
 import { CharacterShopModal } from '../components/CharacterShopModal';
 import { AIRPORT_POS } from './AirportLayer';
 import { useSocial, unreadCount } from '../net/socialStore';
+import { useDeviceProfile } from './deviceProfile';
 
 const BTN =
   'pointer-events-auto flex items-center justify-center md:justify-start gap-2 px-2 md:px-3 py-2 rounded-2xl border backdrop-blur-md shadow-xl select-none transition active:scale-95 shrink-0';
 
 export function ActionDock() {
   const { player, spawnFloatingCash, sound, spendBC, openPhone }: any = useGame();
+  const device = useDeviceProfile();
   const [tick, setTick] = useState(0); // força leitura do worldBus a cada frame leve
   const [modal, setModal] = useState<null | 'build' | 'taxi' | 'jobs' | 'market' | 'marketLand' | 'marketShop' | 'cars' | 'president' | 'vault' | 'blueMind' | 'events' | 'ads' | 'character'>(null);
+  const [sheet, setSheet] = useState(false);
   const [flash, setFlash] = useState('');
   const social = useSocial();
   const smsCount = unreadCount(social);
@@ -176,6 +179,9 @@ export function ActionDock() {
 
   const disabledEnter = !worldBus.driving && !nearBuilding && !nearCar && !(inside && nearExit);
 
+  // Em telemóvel retrato o dock largo passa a esconder-se — fica a "quick rail".
+  const isPhonePortrait = device.kind === 'phone' && device.orientation === 'portrait';
+
   return (
     <>
       {/* FLASH de feedback */}
@@ -185,8 +191,14 @@ export function ActionDock() {
         </div>
       )}
 
-      {/* DOCK DE AÇÕES — desktop: coluna larga à direita | mobile: coluna compacta só com ícones */}
-      <div className="absolute right-2 md:right-4 top-[13.5rem] md:top-[15.5rem] bottom-4 z-30 flex flex-col gap-1.5 pointer-events-none w-[46px] md:w-[190px] overflow-y-auto no-scrollbar">
+      {/* DOCK DE AÇÕES — desktop: coluna larga à direita | mobile retrato: quick rail */}
+      <div
+        className={
+          isPhonePortrait
+            ? 'absolute right-2 md:right-4 z-30 hidden pointer-events-none overflow-y-auto no-scrollbar w-[46px] md:w-[190px]'
+            : 'absolute right-2 md:right-4 top-[13.5rem] md:top-[15.5rem] bottom-4 z-30 flex flex-col gap-1.5 pointer-events-none w-[46px] md:w-[190px] overflow-y-auto no-scrollbar'
+        }
+      >
         <div className="hidden md:block text-[9px] text-cyan-400/70 font-mono text-center uppercase tracking-widest mb-0.5">Ações</div>
 
         {/* 1. Entrar / Subir / Sair */}
@@ -374,6 +386,78 @@ export function ActionDock() {
           <span className="hidden md:block text-[11px] font-bold text-left leading-tight">Personagem<br /><span className="text-[9px] text-pink-300 font-normal">roupa • óculos</span></span>
         </button>
       </div>
+
+      {/* QUICK RAIL — telemóvel retrato */}
+      {isPhonePortrait && (
+        <div className="absolute bottom-24 right-2 z-30 flex flex-col gap-2 pointer-events-auto">
+          <button
+            onClick={enter}
+            disabled={disabledEnter}
+            className={`w-12 h-12 rounded-2xl flex items-center justify-center border backdrop-blur-md shadow-xl pointer-events-auto shrink-0 ${disabledEnter ? 'opacity-40 border-slate-700 bg-slate-950/60' : worldBus.driving ? 'border-amber-400/70 bg-amber-950/80' : inside ? 'border-cyan-400/70 bg-cyan-950/80' : 'border-emerald-400/70 bg-emerald-950/80'}`}
+          >
+            <span className="text-xl">{worldBus.driving ? '🚗' : inside ? (nearExit ? '🚪' : '🏠') : nearCar ? (worldBus.ownedCar ? '🔑' : '🛒') : '🚪'}</span>
+          </button>
+          <button onClick={() => openPhone('home')} className="w-12 h-12 rounded-2xl flex items-center justify-center border border-cyan-400/70 bg-cyan-950/80 hover:bg-cyan-900/80 transition active:scale-95 shrink-0" title="Telemóvel">
+            <span className="text-xl">📱</span>
+          </button>
+          <button onClick={() => setModal('market')} className="w-12 h-12 rounded-2xl flex items-center justify-center border border-violet-400/70 bg-violet-950/80 hover:bg-violet-900/80 transition active:scale-95 shrink-0" title="Comprar / Vender">
+            <span className="text-xl">💰</span>
+          </button>
+          <button onClick={() => setModal('build')} className="w-12 h-12 rounded-2xl flex items-center justify-center border border-orange-400/70 bg-orange-950/80 hover:bg-orange-900/80 transition active:scale-95 shrink-0" title="Construir">
+            <span className="text-xl">🏗️</span>
+          </button>
+          <button onClick={() => setSheet(true)} className="w-12 h-12 rounded-2xl flex items-center justify-center border border-slate-600 bg-slate-800/90 text-slate-200 text-lg font-black transition active:scale-95 shrink-0" title="Todas as ações">
+            <span className="text-xl">⋯</span>
+          </button>
+        </div>
+      )}
+
+      {/* SHEET de ações — telemóvel retrato */}
+      {isPhonePortrait && sheet && (
+        <div className="fixed inset-0 z-[80] flex items-end justify-center pointer-events-auto" onClick={() => setSheet(false)}>
+          <div
+            className="w-full bg-slate-950/97 backdrop-blur-md border-t border-cyan-500/40 rounded-t-3xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-xs font-black text-cyan-300 uppercase tracking-wider">Ações</span>
+              <button onClick={() => setSheet(false)} className="text-slate-400 hover:text-slate-200 text-lg">✕</button>
+            </div>
+            <div className="grid grid-cols-3 gap-2 max-h-[60vh] overflow-y-auto no-scrollbar">
+              {[
+                { icon: worldBus.driving ? '🚗' : inside ? (nearExit ? '🚪' : '🏠') : nearCar ? (worldBus.ownedCar ? '🔑' : '🛒') : '🚪', label: worldBus.driving ? 'Sair do carro' : inside ? (nearExit ? 'Sair para a rua' : worldBus.interior.name || 'Interior') : nearCar ? (worldBus.ownedCar ? 'Subir no carro' : 'Comprar carro') : nearBuilding ? 'Entrar no edifício' : 'Entrar', action: enter, disabled: disabledEnter },
+                { icon: '📱', label: 'Telemóvel', action: () => openPhone('home') },
+                { icon: '💰', label: 'Comprar / Vender', action: () => setModal('market') },
+                { icon: '🏗️', label: 'Construir', action: () => setModal('build') },
+                { icon: worldBus.ownedCar ? '🔑' : '🛒', label: worldBus.ownedCar ? 'Carro' : 'Stand de Carros', action: () => setModal('cars') },
+                { icon: '💼', label: 'Empregos', action: () => setModal('jobs') },
+                { icon: '👥', label: 'Amigos', action: () => openPhone('friends') },
+                { icon: '🚕', label: 'Táxi', action: () => setModal('taxi') },
+                { icon: '🏛️', label: 'Presidente', action: () => setModal('president') },
+                { icon: '🔐', label: 'Cofre Blue', action: () => setModal('vault') },
+                { icon: '🧠', label: 'Blue MIND', action: () => setModal('blueMind') },
+                { icon: '🎪', label: 'Eventos', action: () => setModal('events') },
+                { icon: '📢', label: 'Anunciar', action: () => setModal('ads') },
+                { icon: '👕', label: 'Personagem', action: () => setModal('character') },
+                { icon: '✈️', label: inFlight ? 'Aterrar' : nearAirport ? 'Apanhar voo' : 'Voo', action: () => (inFlight ? endFlight() : startFlight(AIRPORT_POS.x - 260, AIRPORT_POS.z + 320, 320, 30)) },
+              ].map((a: any) => (
+                <button
+                  key={a.label}
+                  disabled={a.disabled}
+                  onClick={() => {
+                    setSheet(false);
+                    a.action();
+                  }}
+                  className={`flex flex-col items-center gap-1.5 px-2 py-3 rounded-2xl border transition active:scale-95 ${a.disabled ? 'opacity-40 border-slate-800 bg-slate-900/60' : 'border-slate-700 bg-slate-900/80 hover:border-cyan-500/50'}`}
+                >
+                  <span className="text-xl">{a.icon}</span>
+                  <span className="text-[9px] font-bold text-slate-300 text-center leading-tight">{a.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modais */}
       {modal === 'build' && <BuildModal onClose={() => setModal(null)} />}

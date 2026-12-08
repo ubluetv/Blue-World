@@ -11,12 +11,15 @@ import * as THREE from 'three';
 import { worldBus, type NearbyNpc } from './worldBus';
 import { bubbleTexture, markerTexture } from './textures';
 import { CITY_WORLD_POSITIONS } from './cityPositions';
+import { NpcAvatar, npcVariantFor } from './NpcAvatar';
 
 type Agent = {
   id: string;
   name: string;
   role: string;
   color: string;
+  skin: string;
+  hair: string;
   x: number;
   z: number;
   tx: number;
@@ -30,6 +33,8 @@ type Agent = {
 const NAMES = ['Ana Blue', 'Tomás Blue', 'Lia Blue', 'Miguel Blue', 'Sofia Blue', 'Rui Blue', 'Inês Blue', 'Nuno Blue'];
 const ROLES = ['Comerciante', 'Vendedor', 'Candidato', 'Engenheiro', 'Taxista', 'Estudante'];
 const GOODS = ['pão', 'café', 'peixe', 'roupa', 'carros', 'terrenos'];
+const SKINS = ['#f1c8a5', '#e8beac', '#c68642', '#d99a5b', '#8d5524', '#e0ac69'];
+const HAIRS = ['#1f2937', '#3f2d23', '#111827', '#8d5524', '#a16207', '#0f172a'];
 
 function makeAgents(): Agent[] {
   const out: Agent[] = [];
@@ -42,6 +47,8 @@ function makeAgents(): Agent[] {
         name: NAMES[(ci * 4 + i) % NAMES.length],
         role: ROLES[(ci + i) % ROLES.length],
         color: ['#f472b6', '#38bdf8', '#a3e635', '#c084fc'][i],
+        skin: SKINS[(ci * 4 + i) % SKINS.length],
+        hair: HAIRS[(ci * 3 + i) % HAIRS.length],
         x: city.x + Math.cos(a) * r,
         z: city.z + Math.sin(a) * r,
         tx: city.x + Math.cos(a + 1.4) * r,
@@ -56,29 +63,26 @@ function makeAgents(): Agent[] {
   return out;
 }
 
-function AgentBody({ agent }: { agent: Agent }) {
+function AgentBody({ agent, phase }: { agent: Agent; phase: number }) {
   const bubble = useMemo(() => bubbleTexture(agent.name, agent.role, agent.color), [agent.name, agent.role, agent.color]);
   const marker = useMemo(() => markerTexture(agent.sells, agent.color), [agent.sells, agent.color]);
   return (
     <group>
-      <sprite position={[0, 2.5, 0]} scale={[3, 1.1, 1]}>
+      <sprite position={[0, 2.12, 0]} scale={[3, 1.1, 1]}>
         <spriteMaterial map={bubble} transparent depthWrite={false} toneMapped={false} />
       </sprite>
-      <sprite position={[0, 3.4, 0]} scale={[2.6, 0.7, 1]}>
+      <sprite position={[0, 2.92, 0]} scale={[2.6, 0.7, 1]}>
         <spriteMaterial map={marker} transparent depthWrite={false} toneMapped={false} />
       </sprite>
-      <mesh castShadow position={[0, 0.9, 0]}>
-        <capsuleGeometry args={[0.32, 1.1, 6, 10]} />
-        <meshStandardMaterial color={agent.color} roughness={0.65} />
-      </mesh>
-      <mesh castShadow position={[0, 1.85, 0]}>
-        <sphereGeometry args={[0.24, 12, 10]} />
-        <meshStandardMaterial color="#e0ac69" roughness={0.6} />
-      </mesh>
-      <mesh position={[0, 2.0, -0.02]}>
-        <sphereGeometry args={[0.24, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55]} />
-        <meshStandardMaterial color="#1f2937" />
-      </mesh>
+      <NpcAvatar
+        seed={agent.id}
+        skin={agent.skin}
+        hair={agent.hair}
+        shirt={agent.color}
+        variant={npcVariantFor(agent.role)}
+        phase={phase}
+        scale={0.98}
+      />
     </group>
   );
 }
@@ -108,15 +112,17 @@ export function AutoAgents() {
       }
 
       const child = group.current?.children[i];
+      const dPlayer = Math.hypot(agent.x - worldBus.playerX, agent.z - worldBus.playerZ);
       if (child) {
         child.position.set(agent.x, 0, agent.z);
         child.rotation.y = Math.atan2(dx, dz);
+        // Cidades distantes ficam fora do frustum: poupa GPU.
+        child.visible = dPlayer < 190;
       }
 
       if (!worldBus.interior.inside) {
-        const d = Math.hypot(agent.x - worldBus.playerX, agent.z - worldBus.playerZ);
-        if (d < nearestDist) {
-          nearestDist = d;
+        if (dPlayer < nearestDist) {
+          nearestDist = dPlayer;
           nearest = {
             id: agent.id,
             name: agent.name,
@@ -124,7 +130,7 @@ export function AutoAgents() {
             greeting: agent.greeting,
             x: agent.x,
             z: agent.z,
-            dist: d,
+            dist: dPlayer,
             greeted: false,
             color: agent.color,
           };
@@ -137,9 +143,9 @@ export function AutoAgents() {
 
   return (
     <group ref={group}>
-      {agents.map((a) => (
+      {agents.map((a, i) => (
         <group key={a.id}>
-          <AgentBody agent={a} />
+          <AgentBody agent={a} phase={i * 1.73} />
         </group>
       ))}
     </group>

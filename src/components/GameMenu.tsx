@@ -12,6 +12,7 @@ import {
   QUALITY_PRESETS,
   type QualityLevel,
 } from '../game3d/graphicsQuality';
+import { useDeviceProfile } from '../game3d/deviceProfile';
 import { InstallOverlay } from './InstallOverlay';
 
 type CameraLevel = 'GAME_3D' | 'WORLD' | 'CITY' | 'BUILDING' | 'INTERIOR';
@@ -38,6 +39,7 @@ export const GameMenu: React.FC = () => {
   const [musicOn, setMusicOn] = useState(true);
   const [quality, setQuality] = useState<QualityLevel>(() => loadQuality());
   const [showInstall, setShowInstall] = useState(false);
+  const device = useDeviceProfile();
 
   useEffect(() => {
     const onQuality = (e: Event) => setQuality((e as CustomEvent<QualityLevel>).detail);
@@ -252,6 +254,15 @@ export const GameMenu: React.FC = () => {
           {/* Clima & jogo */}
           <div className="text-[9px] text-slate-500 uppercase font-bold mb-1">Clima & jogo</div>
           <div className="flex flex-wrap gap-1.5 mb-3">
+            <button
+              onClick={() => {
+                window.dispatchEvent(new Event('bw:orientation-gate'));
+              }}
+              title="Deteção automática de ecrã — telemóvel em retrato"
+              className="px-2 py-1 rounded-lg bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-500/40 text-cyan-200 font-medium"
+            >
+              📱 Orientação / Ecrã
+            </button>
             <button
               onClick={() => setSimulationHour(6)}
               className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-amber-300 font-medium"

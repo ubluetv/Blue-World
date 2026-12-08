@@ -85,6 +85,20 @@ npm start
 
 Telemóvel: joystick virtual + botões de ação.
 
+### Dispositivo e orientação (detetores automáticos)
+
+- O jogo **deteta automaticamente** o dispositivo usado (telemóvel / tablet / desktop),
+  o sistema operativo, tipo de toque e orientação (`src/game3d/deviceProfile.ts`).
+- Em **telemóvel em retrato** aparece o ecrã de orientação:
+  - **📱 Ativar ecrã horizontal** — pede ecrã inteiro e tenta bloquear a orientação
+    em landscape (`screen.orientation.lock`); se o browser não permitir, pede para rodar;
+  - **Continuar em retrato** — dispensa o aviso (o jogo fica adaptado em retrato).
+- O layout (HUD, dock de ações, mapa, tracker, D-pad) adapta-se sozinho:
+  retrato → minimapa compacto, tracker abaixo do HUD, quick rail no rodapé;
+  landscape → layout normal.
+- A câmara 3D adapta o **FOV** conforme o dispositivo/orientação (portrait ≈ 76°).
+- Podes voltar a este ecrã a qualquer momento pelo menu **☰ → 📱 Orientação / Ecrã**.
+
 ## Verificações automáticas
 
 Com Chrome em `--remote-debugging-port=9222` e o servidor local a correr:
