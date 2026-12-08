@@ -156,6 +156,7 @@ function BarRow({ label, value, max, color, right }: { label: string; value: num
 function rangeLabel(points: EconomySnapshot[]): string {
   if (!points.length) return '—';
   const fmt = (ts: number) => new Date(ts).toLocaleDateString('pt-PT', { day: '2-digit', month: 'short' });
+  if (points.length === 1) return `${fmt(points[0].ts)} · primeiro snapshot`;
   return `${fmt(points[0].ts)} — ${fmt(points[points.length - 1].ts)}`;
 }
 
@@ -356,6 +357,13 @@ export function EconomyDashboard({ onClose }: { onClose: () => void }) {
                   accent="text-cyan-300"
                 />
               </div>
+
+              {series.length < 2 && (
+                <p className="text-[10px] text-slate-500">
+                  O histórico real começa agora — o servidor grava um snapshot a cada 5 minutos. Os gráficos
+                  crescem com a atividade verdadeira do mundo.
+                </p>
+              )}
 
               <div className="grid sm:grid-cols-2 gap-3">
                 <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-3 sm:p-4">

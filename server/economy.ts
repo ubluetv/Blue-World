@@ -203,7 +203,11 @@ export function recordEconomySnapshot(activePlayers = 0, force = false): Economy
   return snap;
 }
 
-/** Série temporal para os gráficos. Reconstruída com dados reais. */
+/**
+ * Série temporal para os gráficos — apenas snapshots realmente gravados.
+ * Se ainda não existir histórico, devolve o retrato atual (um ponto), nunca
+ * dias inventados: o objetivo é validar o crescimento real da Blue Coin.
+ */
 export function economyHistory(days = 7): EconomySnapshot[] {
   ensureSchema();
   const db = getDb();
@@ -213,42 +217,8 @@ export function economyHistory(days = 7): EconomySnapshot[] {
     .prepare('SELECT * FROM economy_snapshots WHERE ts >= ? ORDER BY ts ASC LIMIT 3000')
     .all(since) as any[];
 
-  if (rows.length >= 3) return rows.map(rowToSnapshot);
-
-  // Ainda não há snapshots suficientes: reconstrói a atividade diária a partir
-  // do histórico real de terrenos e completa a oferta atual.
-  const current = liveEconomy();
-  const txRows = db
-    .prepare('SELECT created_at, price FROM land_transactions WHERE created_at >= ? ORDER BY created_at ASC')
-    .all(new Date(since).toISOString()) as any[];
-  const buckets = new Map<string, { volume: number; count: number }>();
-  for (const row of txRows) {
-    const key = String(row.created_at).slice(0, 10);
-    const bucket = buckets.get(key) || { volume: 0, count: 0 };
-    bucket.volume += num(row.price);
-    bucket.count += 1;
-    buckets.set(key, bucket);
-  }
-  const points: EconomySnapshot[] = [];
-  let cumulative = 0;
-  let cumulativeTx = 0;
-  for (let i = span - 1; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 24 * 60 * 60 * 1000);
-    const key = d.toISOString().slice(0, 10);
-    const bucket = buckets.get(key) || { volume: 0, count: 0 };
-    cumulative += bucket.volume;
-    cumulativeTx += bucket.count;
-    points.push({
-      ...current,
-      ts: d.getTime(),
-      supplyBC: current.supplyBC,
-      landVolumeBC: Math.round(cumulative),
-      landTx: cumulativeTx,
-      adRevenueUSD: current.adRevenueUSD,
-    });
-  }
-  if (!points.length) points.push(current);
-  return points;
+  if (rows.length) return rows.map(rowToSnapshot);
+  return [liveEconomy()];
 }
 
 /** Regista uma impressão ou clique de anúncio externo. */
