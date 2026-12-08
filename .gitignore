@@ -78,3 +78,6 @@ cloudflared.exe
 .wrangler/
 .wrangler-dry/
 .dev.vars
+
+# A Cloudflare usa npm (package-lock.json); nao versionar bun.lock
+bun.lock
