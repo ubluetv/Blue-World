@@ -317,6 +317,7 @@ export function CharacterModel({
     const sitAmount = sit.current;
     const standAmount = 1 - sitAmount;
     const t = state.clock.elapsedTime;
+    const breath = Math.sin(t * (1.9 + talk.current * 1.1));
 
     if (hipL.current) hipL.current.rotation.x = stride * standAmount - 1.35 * sitAmount;
     if (hipR.current) hipR.current.rotation.x = -stride * standAmount - 1.35 * sitAmount;
@@ -325,14 +326,13 @@ export function CharacterModel({
 
     if (armL.current) armL.current.rotation.x = -stride * (0.85 + run.current * 0.35) * standAmount + 0.12 * sitAmount;
     if (armR.current) armR.current.rotation.x = stride * (0.85 + run.current * 0.35) * standAmount + 0.12 * sitAmount;
-    if (armL.current) armL.current.rotation.z = -0.06 - run.current * 0.14 - Math.abs(stride) * 0.06;
-    if (armR.current) armR.current.rotation.z = 0.06 + run.current * 0.14 + Math.abs(stride) * 0.06;
+    if (armL.current) armL.current.rotation.z = -0.06 - run.current * 0.14 - Math.abs(stride) * 0.06 - breath * talk.current * 0.03;
+    if (armR.current) armR.current.rotation.z = 0.06 + run.current * 0.14 + Math.abs(stride) * 0.06 + breath * talk.current * 0.03;
     if (elbowL.current) elbowL.current.rotation.x = -0.3 - run.current * 0.95 - Math.abs(stride) * 0.28 - sitAmount * 0.35;
     if (elbowR.current) elbowR.current.rotation.x = -0.3 - run.current * 0.95 - Math.abs(stride) * 0.28 - sitAmount * 0.35;
 
     // Respiração: suave em idle, mais profunda e ritmada durante a conversa.
-    const breath = Math.sin(t * (1.9 + talk.current * 1.1));
-    const idleBob = breath * (0.012 + talk.current * 0.024) * (1 - walk.current);
+    const idleBob = breath * (0.012 + talk.current * 0.035) * (1 - walk.current);
     const walkBob = Math.abs(Math.sin(phase.current)) * (0.05 + run.current * 0.04) * walk.current;
     const sway = Math.sin(phase.current) * 0.04 * walk.current;
     if (body.current) {
@@ -341,21 +341,25 @@ export function CharacterModel({
       body.current.rotation.z = sway;
       body.current.rotation.x =
         run.current * (0.1 + Math.abs(Math.sin(phase.current)) * 0.08) * standAmount +
-        breath * talk.current * 0.014;
+        breath * talk.current * 0.022;
     }
     if (chest.current) {
-      const expand = 1 + breath * talk.current * 0.03;
+      const expand = 1 + breath * talk.current * 0.055;
       chest.current.scale.set(
         build * expand,
-        1 + breath * talk.current * 0.045,
+        1 + breath * talk.current * 0.08,
         build * expand
       );
     }
     if (head.current) {
-      head.current.rotation.y = Math.sin(t * 0.55) * 0.07 * (1 - walk.current);
+      head.current.rotation.y =
+        Math.sin(t * 0.55) * 0.07 * (1 - walk.current) * (1 - talk.current);
       // Contrarresto do bob — a cabeça mantém-se estável enquanto o corpo salta.
       head.current.rotation.x =
-        -run.current * 0.06 + sitAmount * 0.04 - walkBob * 0.5 + breath * talk.current * 0.01;
+        -run.current * 0.06 +
+        sitAmount * 0.04 -
+        walkBob * 0.5 +
+        breath * talk.current * 0.018;
     }
     if (mouth.current) {
       mouth.current.scale.y = 1 + Math.abs(Math.sin(t * 8.5)) * talk.current * 0.9;
