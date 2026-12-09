@@ -39,9 +39,11 @@ const args = [
   '--no-default-browser-check',
   '--disable-extensions',
   '--disable-background-networking',
+  '--disable-background-timer-throttling',
+  '--disable-backgrounding-occluded-windows',
+  '--disable-renderer-backgrounding',
   '--window-size=390,844',
   '--enable-unsafe-swiftshader',
-  '--use-angle=swiftshader',
 ];
 if (APP_HOST && APP_IP) args.push(`--host-resolver-rules=MAP ${APP_HOST} ${APP_IP}`);
 args.push('about:blank');
@@ -50,6 +52,7 @@ const chrome = spawn(CHROME, args, { stdio: 'ignore' });
 
 let ws;
 let nextId = 0;
+let stage = 'arranque';
 const pending = new Map();
 const consoleErrors = [];
 const exceptions = [];
@@ -62,7 +65,7 @@ function send(method, params = {}, sessionId) {
     setTimeout(() => {
       if (pending.has(id)) {
         pending.delete(id);
-        reject(new Error(`timeout ${method}`));
+        reject(new Error(`timeout ${method} (fase: ${stage})`));
       }
     }, 60000);
   });
@@ -127,6 +130,7 @@ async function waitFor(s, expression, tries = 30, delay = 1500) {
 }
 
 try {
+  stage = 'arrancar CDP';
   const version = await waitForCdp();
   ws = new WebSocket(version.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
@@ -183,6 +187,7 @@ try {
   await s('Page.navigate', { url: APP });
   await sleep(5000);
 
+  stage = 'esperar botão de visitante';
   const loginReady = await waitFor(
     s,
     `/Continuar como visitante/i.test(document.body.innerText || '')`,
@@ -192,6 +197,7 @@ try {
   report.portrait.loginReady = loginReady;
   if (loginReady) await clickText(s, 'Continuar como visitante');
 
+  stage = 'esperar jogo';
   const inGame = await waitFor(
     s,
     `(() => {
