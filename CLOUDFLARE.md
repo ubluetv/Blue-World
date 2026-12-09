@@ -24,11 +24,17 @@ diretamente para lá.
 
 ## Estado atual
 
-- **Front door:** https://blue-world.universeblue20.workers.dev
+- **Front door ativo:** https://blue-city.universeblue20.workers.dev
+- **Front door alvo:** https://blue-world.universeblue20.workers.dev
 - **Backend:** https://blue-world.onrender.com
-- **Worker:** `blue-world` (Cloudflare Workers Builds, ligado a
-  `go-nerds10/Blue-City`)
+- **Worker:** `blue-world` no `wrangler.toml` (Cloudflare Workers Builds, ligado
+  a `go-nerds10/Blue-City`)
 
+> O projeto Cloudflare ligado ao repositório ainda se chama `blue-city`, por
+> isso o URL ativo é o antigo. Renomeia o projeto para `blue-world` (ou cria um
+> novo ligado ao mesmo repositório) para ativar o novo endereço. O
+> `wrangler.toml` já está preparado para `blue-world`.
+>
 > O formato `workers.dev` é sempre `<worker>.<subdomínio-da-conta>.workers.dev`.
 > Nesta conta o subdomínio é `universeblue20`; por isso o URL curto
 > `https://blue-world.workers.dev` não é atribuível. Para um endereço mais curto
@@ -41,6 +47,19 @@ diretamente para lá.
 | `worker/index.ts` | Worker: serve assets e faz proxy de `/api` + `/socket.io` |
 | `wrangler.toml` | Nome, entrypoint e pasta `dist/` dos assets |
 | `package.json` | `npm run cf:deploy` e `npm run cf:dev` |
+
+## Ativar o nome `blue-world`
+
+O projeto que está ligado ao repositório chama-se `blue-city`. Para mudar para
+`blue-world` sem perder o deploy automático:
+
+1. Abre **Workers & Pages → `blue-city` → Settings → General**.
+2. Usa **Rename** para mudar o nome do Worker/projeto para `blue-world`.
+3. Confirma que o próximo deploy corre com `npx wrangler deploy` (o
+   `wrangler.toml` já tem `name = "blue-world"`).
+
+Em alternativa, cria um projeto novo `blue-world` ligado ao mesmo repositório
+(`go-nerds10/Blue-City`) e mantém o `blue-city` até validares o novo URL.
 
 ## Criar o Worker na dashboard
 
