@@ -53,7 +53,8 @@ diretamente para lá.
 O Worker `blue-world` foi criado com `wrangler deploy` e está ativo. Para
 publicar alterações:
 
-1. Corre `npm run build`.
+1. Corre `npm run build` (o `scripts/build.mjs` força
+   `NODE_ENV=production`, para o bundle não incluir o React de desenvolvimento).
 2. Corre `npm run cf:deploy` com `CLOUDFLARE_API_TOKEN` e
    `CLOUDFLARE_ACCOUNT_ID=6ef4d3852de70099c3faf95479267f34`.
 
