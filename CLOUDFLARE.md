@@ -24,16 +24,16 @@ diretamente para lá.
 
 ## Estado atual
 
-- **Front door ativo:** https://blue-city.universeblue20.workers.dev
-- **Front door alvo:** https://blue-world.universeblue20.workers.dev
+- **Front door:** https://blue-world.universeblue20.workers.dev
+- **Front door antigo (mantido):** https://blue-city.universeblue20.workers.dev
 - **Backend:** https://blue-world.onrender.com
-- **Worker:** `blue-world` no `wrangler.toml` (Cloudflare Workers Builds, ligado
-  a `go-nerds10/Blue-City`)
+- **Worker:** `blue-world` (publicado com `npm run cf:deploy`; ligado a
+  `go-nerds10/Blue-City` na documentação)
 
-> O projeto Cloudflare ligado ao repositório ainda se chama `blue-city`, por
-> isso o URL ativo é o antigo. Renomeia o projeto para `blue-world` (ou cria um
-> novo ligado ao mesmo repositório) para ativar o novo endereço. O
-> `wrangler.toml` já está preparado para `blue-world`.
+> O `blue-world` já está ativo e a servir o build mais recente. O projeto
+> Workers Builds antigo continua ligado ao `blue-city`; para o novo endereço
+> receber cada push, liga o repositório a um projeto `blue-world` em
+> **Workers & Pages**, ou corre `npm run cf:deploy` depois de `npm run build`.
 >
 > O formato `workers.dev` é sempre `<worker>.<subdomínio-da-conta>.workers.dev`.
 > Nesta conta o subdomínio é `universeblue20`; por isso o URL curto
@@ -48,18 +48,18 @@ diretamente para lá.
 | `wrangler.toml` | Nome, entrypoint e pasta `dist/` dos assets |
 | `package.json` | `npm run cf:deploy` e `npm run cf:dev` |
 
-## Ativar o nome `blue-world`
+## Atualizar o `blue-world`
 
-O projeto que está ligado ao repositório chama-se `blue-city`. Para mudar para
-`blue-world` sem perder o deploy automático:
+O Worker `blue-world` foi criado com `wrangler deploy` e está ativo. Para
+publicar alterações:
 
-1. Abre **Workers & Pages → `blue-city` → Settings → General**.
-2. Usa **Rename** para mudar o nome do Worker/projeto para `blue-world`.
-3. Confirma que o próximo deploy corre com `npx wrangler deploy` (o
-   `wrangler.toml` já tem `name = "blue-world"`).
+1. Corre `npm run build`.
+2. Corre `npm run cf:deploy` com `CLOUDFLARE_API_TOKEN` e
+   `CLOUDFLARE_ACCOUNT_ID=6ef4d3852de70099c3faf95479267f34`.
 
-Em alternativa, cria um projeto novo `blue-world` ligado ao mesmo repositório
-(`go-nerds10/Blue-City`) e mantém o `blue-city` até validares o novo URL.
+Para automatizar em cada push, cria um projeto **Workers Builds** `blue-world`
+ligado a `go-nerds10/Blue-City` (build `npm run build`, deploy
+`npx wrangler deploy`). O projeto antigo `blue-city` pode ficar como fallback.
 
 ## Criar o Worker na dashboard
 
