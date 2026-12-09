@@ -19,6 +19,8 @@ export type CharacterMotion = {
   moving: boolean;
   sprint: boolean;
   seated: boolean;
+  /** Em conversa: fica parado e respira de forma mais visível. */
+  talking?: boolean;
 };
 
 export type CharacterOutfit = {
@@ -251,6 +253,8 @@ export function CharacterModel({
 }: Props) {
   const body = useRef<THREE.Group>(null!);
   const head = useRef<THREE.Group>(null!);
+  const chest = useRef<THREE.Mesh>(null!);
+  const mouth = useRef<THREE.Mesh>(null!);
   const hipL = useRef<THREE.Group>(null!);
   const hipR = useRef<THREE.Group>(null!);
   const kneeL = useRef<THREE.Group>(null!);
@@ -263,6 +267,7 @@ export function CharacterModel({
   const walk = useRef(0);
   const run = useRef(0);
   const sit = useRef(0);
+  const talk = useRef(0);
   const phase = useRef(0);
 
   const style = useMemo<CharacterStyle>(() => {
@@ -298,6 +303,11 @@ export function CharacterModel({
     walk.current = THREE.MathUtils.lerp(walk.current, motion.moving && !motion.seated ? 1 : 0, Math.min(1, dt * 10));
     run.current = THREE.MathUtils.lerp(run.current, motion.sprint && motion.moving && !motion.seated ? 1 : 0, Math.min(1, dt * 8));
     sit.current = THREE.MathUtils.lerp(sit.current, motion.seated ? 1 : 0, Math.min(1, dt * 11));
+    talk.current = THREE.MathUtils.lerp(
+      talk.current,
+      motion.talking && !motion.moving && !motion.seated ? 1 : 0,
+      Math.min(1, dt * 6)
+    );
 
     if (walk.current > 0.02) {
       phase.current += dt * (7.2 + run.current * 6.2) * (0.65 + walk.current * 0.35);
@@ -306,6 +316,7 @@ export function CharacterModel({
     const stride = Math.sin(phase.current) * (0.55 + run.current * 0.32) * walk.current;
     const sitAmount = sit.current;
     const standAmount = 1 - sitAmount;
+    const t = state.clock.elapsedTime;
 
     if (hipL.current) hipL.current.rotation.x = stride * standAmount - 1.35 * sitAmount;
     if (hipR.current) hipR.current.rotation.x = -stride * standAmount - 1.35 * sitAmount;
@@ -319,19 +330,35 @@ export function CharacterModel({
     if (elbowL.current) elbowL.current.rotation.x = -0.3 - run.current * 0.95 - Math.abs(stride) * 0.28 - sitAmount * 0.35;
     if (elbowR.current) elbowR.current.rotation.x = -0.3 - run.current * 0.95 - Math.abs(stride) * 0.28 - sitAmount * 0.35;
 
-    const idleBob = Math.sin(state.clock.elapsedTime * 1.9) * 0.012 * (1 - walk.current);
+    // Respiração: suave em idle, mais profunda e ritmada durante a conversa.
+    const breath = Math.sin(t * (1.9 + talk.current * 1.1));
+    const idleBob = breath * (0.012 + talk.current * 0.024) * (1 - walk.current);
     const walkBob = Math.abs(Math.sin(phase.current)) * (0.05 + run.current * 0.04) * walk.current;
     const sway = Math.sin(phase.current) * 0.04 * walk.current;
     if (body.current) {
       body.current.position.y = 0.2 - sitAmount * 0.3 + idleBob + walkBob;
       // Inclinação para a frente ao correr e balanço lateral ao andar.
       body.current.rotation.z = sway;
-      body.current.rotation.x = run.current * (0.1 + Math.abs(Math.sin(phase.current)) * 0.08) * standAmount;
+      body.current.rotation.x =
+        run.current * (0.1 + Math.abs(Math.sin(phase.current)) * 0.08) * standAmount +
+        breath * talk.current * 0.014;
+    }
+    if (chest.current) {
+      const expand = 1 + breath * talk.current * 0.03;
+      chest.current.scale.set(
+        build * expand,
+        1 + breath * talk.current * 0.045,
+        build * expand
+      );
     }
     if (head.current) {
-      head.current.rotation.y = Math.sin(state.clock.elapsedTime * 0.55) * 0.07 * (1 - walk.current);
+      head.current.rotation.y = Math.sin(t * 0.55) * 0.07 * (1 - walk.current);
       // Contrarresto do bob — a cabeça mantém-se estável enquanto o corpo salta.
-      head.current.rotation.x = -run.current * 0.06 + sitAmount * 0.04 - walkBob * 0.5;
+      head.current.rotation.x =
+        -run.current * 0.06 + sitAmount * 0.04 - walkBob * 0.5 + breath * talk.current * 0.01;
+    }
+    if (mouth.current) {
+      mouth.current.scale.y = 1 + Math.abs(Math.sin(t * 8.5)) * talk.current * 0.9;
     }
   });
 
@@ -346,7 +373,7 @@ export function CharacterModel({
 
       <group ref={body} position={[0, 0.2, 0]}>
         {/* ——— Tronco ——— */}
-        <mesh castShadow position={[0, 0.05, 0]} scale={[build, 1, build]}>
+        <mesh ref={chest} castShadow position={[0, 0.05, 0]} scale={[build, 1, build]}>
           <capsuleGeometry args={[0.36, 0.52, 8, 18]} />
           <meshStandardMaterial
             color={topColor}
@@ -433,7 +460,7 @@ export function CharacterModel({
             <meshStandardMaterial color={skinDark} roughness={0.6} />
           </mesh>
           {/* boca */}
-          <mesh position={[0, 1.015, 0.3]} rotation={[0.15, 0, 0]}>
+          <mesh ref={mouth} position={[0, 1.015, 0.3]} rotation={[0.15, 0, 0]}>
             <boxGeometry args={[face.mouthWidth, 0.024, 0.02]} />
             <meshBasicMaterial color={face.mouthColor} />
           </mesh>

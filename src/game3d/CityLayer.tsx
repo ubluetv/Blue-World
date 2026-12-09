@@ -14,6 +14,7 @@ import { signTexture, windowTexture, bannerTexture, markerTexture } from './text
 import { cityTheme } from './cityTheme';
 import { CITY_LIMIT } from './worldMap';
 import { getDayCycle } from './dayCycle';
+import { clearColliders, setColliders, type CircleCollider } from './collisionWorld';
 
 /** Cor de destaque por especialização da cidade (cada cidade tem identidade) */
 function cityAccent(specialization: string): string {
@@ -583,6 +584,95 @@ export function CityLayer({
     const t = setInterval(load, 3000);
     return () => clearInterval(t);
   }, []);
+
+  // ——— Colisores locais dos objetos desenhados ———
+  // As posições são exatamente as mesmas usadas no render; o efeito abaixo
+  // aplica o offset da cidade para o jogador nunca atravessar nada.
+  const decorCircles = useMemo(() => {
+    const circles: CircleCollider[] = [];
+    const add = (x: number, z: number, r: number) => circles.push({ x, z, r });
+
+    // Fonte central
+    add(0, 0, 5.25);
+
+    // Anéis de vegetação
+    for (const ring of [122, 210, 300, 390, 470]) {
+      for (let i = 0; i < 22; i++) {
+        const ang = (i / 22) * Math.PI * 2 + ring * 0.017;
+        add(Math.cos(ang) * ring, Math.sin(ang) * ring, theme.tree === 'palm' ? 0.6 : 1.15);
+      }
+    }
+
+    // Lâmpadas de rua
+    for (let i = -5; i <= 5; i++) {
+      if (i === 0) continue;
+      add(i * 24, 9, 0.35);
+      add(9, i * 24, 0.35);
+    }
+
+    // Bancos + floreiras da praça
+    for (const [x, z] of [[-14, -14], [14, -14], [-14, 14], [14, 14]]) {
+      add(x, z, 1.65);
+      add(x, z + 2.6, 0.95);
+    }
+
+    // Pilares do arco de boas-vindas
+    add(-9, 64, 0.65);
+    add(9, 64, 0.65);
+
+    // Adereços de cada cidade
+    if (theme.prop === 'beach') {
+      for (const [x, z] of [[95, 95], [-100, 92], [88, -100], [-92, -98]]) add(x, z, 0.7);
+      for (const [x, z] of [[100, 70], [92, 78], [-104, 74]]) add(x, z, 0.8);
+      add(112, 30, 2.0);
+    } else if (theme.prop === 'industrial') {
+      add(-100, -100, 14.5);
+      add(-86, -108, 1.9);
+      add(-72, -100, 1.9);
+      for (const [x, z] of [[92, -104], [102, -96], [96, -112]]) add(x, z, 3.2);
+    } else if (theme.prop === 'capital') {
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        add(Math.cos(a) * 14, Math.sin(a) * 14, 0.65);
+      }
+      add(-4, -30, 1.0);
+      add(4, -30, 1.0);
+    } else if (theme.prop === 'neon') {
+      for (const [x, z] of [[100, 0], [-100, 0], [0, 100], [0, -100]]) add(x, z, 6.2);
+      for (const [x, z] of [[26, -26], [-26, 26]]) add(x, z, 0.55);
+    } else if (theme.prop === 'harbor') {
+      for (const [x, z] of [[92, 4], [98, -4], [108, 5], [116, -3]]) add(x, z, 2.4);
+      add(118, -26, 4.2);
+      add(95, 95, 0.7);
+      add(-100, 92, 0.7);
+    }
+
+    return circles;
+  }, [theme]);
+
+  // Publica os colisores com o offset do arquipélago.
+  useEffect(() => {
+    const key = `city-decor-${city?.id || 'city'}`;
+    const ox = origin[0];
+    const oz = origin[2];
+    const boxes = prefabs.map((p: any, i: number) => {
+      const px = p.x || 20 + i * 8;
+      const pz = p.z || 20;
+      const w = (p.w || 8) / 2;
+      const d = (p.d || 8) / 2;
+      return {
+        minX: px - w + ox,
+        maxX: px + w + ox,
+        minZ: pz - d + oz,
+        maxZ: pz + d + oz,
+      };
+    });
+    setColliders(key, {
+      circles: decorCircles.map((c) => ({ x: c.x + ox, z: c.z + oz, r: c.r })),
+      boxes,
+    });
+    return () => clearColliders(key);
+  }, [decorCircles, prefabs, city?.id, origin[0], origin[2]]);
 
   return (
     <group position={origin}>

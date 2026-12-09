@@ -5,10 +5,11 @@
  * e aviões em manobra (decagem e aterragem). É aqui que o jogador
  * apanha um voo e sobrevoa o arquipélago sem limite de altitude.
  */
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { worldBus } from './worldBus';
+import { clearColliders, setColliders } from './collisionWorld';
 
 const AIRPORT = { x: 380, z: -260 };
 const RUNWAY = { x: 300, z: -330, len: 320, width: 34 };
@@ -298,6 +299,23 @@ function AirportSign() {
 }
 
 export function AirportLayer() {
+  // Terminal, torre e aviões estacionados são sólidos.
+  useEffect(() => {
+    setColliders('airport', {
+      boxes: [
+        { minX: AIRPORT.x - 28, maxX: AIRPORT.x + 28, minZ: AIRPORT.z + 29, maxZ: AIRPORT.z + 55 },
+      ],
+      circles: [
+        { x: 424, z: -196, r: 4.1 },
+        { x: AIRPORT.x - 34, z: AIRPORT.z + 30, r: 5.2 },
+        { x: AIRPORT.x - 34, z: AIRPORT.z + 8, r: 5.2 },
+        { x: AIRPORT.x + 30, z: AIRPORT.z + 30, r: 5.2 },
+        { x: AIRPORT.x, z: AIRPORT.z + 70, r: 1.0 },
+      ],
+    });
+    return () => clearColliders('airport');
+  }, []);
+
   return (
     <group name="airport">
       <Terminal />

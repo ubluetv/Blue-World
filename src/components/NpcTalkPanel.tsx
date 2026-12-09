@@ -112,11 +112,13 @@ export function NpcTalkPanel() {
     setThinking(false);
     addRelationship(id, 1);
 
-    // Pausa curta de cumprimento; depois o jogador pode andar e continuar a falar.
+    // Pausa curta de cumprimento; a conversa mantém o jogador parado.
     worldBus.conversation = {
       open: true,
       npcId: near.id,
       name: near.name,
+      x: near.x ?? 0,
+      z: near.z ?? 0,
       startedAt: performance.now(),
       lockedUntil: performance.now() + GREETING_LOCK_MS,
     };

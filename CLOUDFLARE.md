@@ -9,7 +9,7 @@ disco persistente como `/app/data`, por isso a arquitetura recomendada é:
 Browser
   │
   ▼
-Cloudflare Worker (blue-city.<conta>.workers.dev)
+Cloudflare Worker (blue-world.<conta>.workers.dev)
   ├─ /            → assets estáticos do Vite (dist/)
   ├─ /api/*       → proxy para https://blue-world.onrender.com
   └─ /socket.io/* → proxy WebSocket/polling para o Render
@@ -24,10 +24,15 @@ diretamente para lá.
 
 ## Estado atual
 
-- **Front door:** https://blue-city.universeblue20.workers.dev
+- **Front door:** https://blue-world.universeblue20.workers.dev
 - **Backend:** https://blue-world.onrender.com
-- **Worker:** `blue-city` (Cloudflare Workers Builds, ligado a
+- **Worker:** `blue-world` (Cloudflare Workers Builds, ligado a
   `go-nerds10/Blue-City`)
+
+> O formato `workers.dev` é sempre `<worker>.<subdomínio-da-conta>.workers.dev`.
+> Nesta conta o subdomínio é `universeblue20`; por isso o URL curto
+> `https://blue-world.workers.dev` não é atribuível. Para um endereço mais curto
+> é preciso um domínio próprio (por exemplo `blueworld.pt`).
 
 ## Ficheiros
 
@@ -46,7 +51,7 @@ diretamente para lá.
    - **Build command:** `npm run build`
    - **Deploy command:** `npx wrangler deploy`
    - **Root directory:** `/`
-4. Cria o Worker com o nome `blue-city` (tem de coincidir com
+4. Cria o Worker com o nome `blue-world` (tem de coincidir com
    `name` no `wrangler.toml`).
 5. No primeiro deploy, a Cloudflare instala as dependências, corre o Vite e
    publica os assets + o Worker.
@@ -71,7 +76,7 @@ tornar o destino explícito.
    O webhook do PayPal deve continuar em
    `https://blue-world.onrender.com/api/payments/paypal/webhook`.
 3. **Firebase Authentication → Authorized domains:** adiciona
-   `blue-city.<conta>.workers.dev` e o domínio próprio, se usares.
+   `blue-world.<conta>.workers.dev` e o domínio próprio, se usares.
 4. **AdSense:** adiciona o mesmo domínio à lista de sites.
 5. **`ALLOWED_ORIGINS` no Render:** por omissão é `*`, mas se estiver
    restringido inclui o domínio da Cloudflare. O Socket.IO usa a mesma lista.

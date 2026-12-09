@@ -5,10 +5,11 @@
  * Portão de Blue City, o acampamento inicial, o pomar, o poço e o santuário.
  * As árvores usam instancing para manter o FPS alto.
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Instances, Instance } from '@react-three/drei';
 import * as THREE from 'three';
 import { FOREST_PATH, FOREST_START_Z, FOREST_END_Z, PLAYER_SPAWN } from './worldMap';
+import { clearColliders, setColliders, type CircleCollider } from './collisionWorld';
 
 // ---------- Terreno ----------
 function Ground() {
@@ -103,6 +104,15 @@ function ForestFoliage() {
 
   const pines = trees.filter((t) => t.kind === 'pine');
   const rounds = trees.filter((t) => t.kind === 'round');
+
+  // Troncos e pedras são sólidos — as posições são as mesmas do render.
+  useEffect(() => {
+    const circles: CircleCollider[] = [];
+    for (const t of trees) circles.push({ x: t.x, z: t.z, r: Math.max(0.55, 0.58 * t.s) });
+    for (const r of rocks) circles.push({ x: r.x, z: r.z, r: Math.max(0.45, 0.85 * r.s) });
+    setColliders('forest-foliage', { circles });
+    return () => clearColliders('forest-foliage');
+  }, [trees, rocks]);
 
   return (
     <group>
@@ -330,6 +340,27 @@ function BoundaryFence() {
 }
 
 export function ForestLayer() {
+  // POIs fixos do mato: tenda, fogueira, barril, poço, santuário, pomar e placas.
+  useEffect(() => {
+    const { x, z } = PLAYER_SPAWN;
+    const circles: CircleCollider[] = [
+      { x: x + 6, z: z - 4, r: 2.3 }, // tenda
+      { x: x + 9.4, z: z - 1.4, r: 1.2 }, // fogueira
+      { x: x + 3.4, z: z - 2.2, r: 0.75 }, // barril
+      { x: -34, z: 214, r: 1.75 }, // poço
+      { x: -22, z: 168, r: 1.25 }, // santuário
+      { x: 4.5, z: z - 3, r: 0.4 }, // placa BLUE CITY
+      { x: -5, z: 196, r: 0.4 }, // placa MERCADO
+    ];
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        circles.push({ x: 38 + c * 6, z: 196 + r * 6, r: 1.05 });
+      }
+    }
+    setColliders('forest-props', { circles });
+    return () => clearColliders('forest-props');
+  }, []);
+
   return (
     <group name="forest">
       <Ground />

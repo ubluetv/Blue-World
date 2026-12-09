@@ -5,13 +5,14 @@
  * vegetação de rua (flores, ervas), pássaros em bandos e luzes de rua
  * que acendem ao anoitecer. Tudo instanciado para manter o FPS.
  */
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Instances, Instance } from '@react-three/drei';
 import * as THREE from 'three';
 import { useGame } from '../../context/GameContext';
 import { CITY_LIMIT } from '../worldMap';
 import { getDayCycle } from '../dayCycle';
+import { clearColliders, setColliders, type CircleCollider } from '../collisionWorld';
 
 // ——— Mobiliário urbano ———
 function StreetFurniture({ night }: { night: number }) {
@@ -58,6 +59,24 @@ function StreetFurniture({ night }: { night: number }) {
 
     return { benches, hydrants, bins, planters, flowers, lamps };
   }, []);
+
+  // Bancos, caixotes, floreiras e postes são sólidos (mesmas posições do render).
+  useEffect(() => {
+    const circles: CircleCollider[] = [];
+    for (const b of items.benches) {
+      // banco tem 3 m: dois círculos ao longo do comprimento
+      const ox = Math.cos(b.r) * 0.8;
+      const oz = -Math.sin(b.r) * 0.8;
+      circles.push({ x: b.x + ox, z: b.z + oz, r: 0.62 });
+      circles.push({ x: b.x - ox, z: b.z - oz, r: 0.62 });
+    }
+    for (const h of items.hydrants) circles.push({ x: h.x, z: h.z, r: 0.4 });
+    for (const b of items.bins) circles.push({ x: b.x, z: b.z, r: 0.68 });
+    for (const p of items.planters) circles.push({ x: p.x, z: p.z, r: 1.05 });
+    for (const l of items.lamps) circles.push({ x: l.x, z: l.z, r: 0.34 });
+    setColliders('street-furniture', { circles });
+    return () => clearColliders('street-furniture');
+  }, [items]);
 
   return (
     <group>

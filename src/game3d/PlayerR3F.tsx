@@ -10,13 +10,28 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { inputState, resetInputState } from './inputState';
-import { computeBuildingSpecs } from './cityLayout';
+import {
+  computeBuildingSpecs,
+  computeFillerBuildings,
+  type BuildingBoxAABB,
+  type BuildingSpec,
+} from './cityLayout';
 import { OUTFIT_CATALOG, loadEquippedLocal } from './outfitCatalog';
 import { worldBus, type BuildingMeta, type SeatInfo } from './worldBus';
 import { sendMove } from '../net/initMultiplayer';
 import { ROOM_ALL_BOXES, EXIT_DOOR, ROOM, seatsForInterior } from './interiorLayout';
 import { CharacterModel, useLocalCharacterStyle, type CharacterMotion } from './CharacterModel';
-import { PLAYER_SPAWN, buildRoute, nextWaypoint, locationById } from './worldMap';
+import { PLAYER_SPAWN, CITY_LIMIT, buildRoute, nextWaypoint, locationById } from './worldMap';
+import { cityWorldPosition } from './cityPositions';
+import {
+  clearColliders,
+  getBoxColliders,
+  getCircleColliders,
+  pushOutOfCircles,
+  resolveMovement,
+  setColliders,
+  type CircleCollider,
+} from './collisionWorld';
 import { useGame } from '../context/GameContext';
 import { sound } from '../utils/audio';
 
@@ -41,6 +56,11 @@ const FLIGHT_MAX_ALTITUDE = 12000;
 const clampMap = (v: number, lim: number) => Math.max(-lim, Math.min(lim, v));
 const clampWorldX = (v: number) => clampMap(v, WORLD_LIMIT);
 const clampWorldZ = (v: number) => clampMap(v, WORLD_LIMIT);
+
+/** Lista vazia estável para interiores (evita alocações por frame). */
+const NO_CIRCLES: CircleCollider[] = [];
+/** Rascunho reutilizado para os carros estacionados. */
+const PARKED_CAR_CIRCLES: CircleCollider[] = [];
 
 export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }) {
   const group = useRef<THREE.Group>(null!);
@@ -74,14 +94,55 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
   const { cities, selectedCityId, player, citizenId }: any = useGame();
   const characterStyle = useLocalCharacterStyle(citizenId || player?.citizenId || 'anon');
 
-  // Caixas de colisão + nomes dos prédios (para "Entrar na casa")
+  // Caixas de colisão + nomes dos prédios (para "Entrar na casa").
+  // Todas as cidades vivem em posições próprias do arquipélago: a colisão
+  // acompanha o mesmo offset do render, não só a cidade selecionada.
   const buildingData = useMemo(() => {
-    const city = cities?.find((c: any) => c.id === selectedCityId) || cities?.[0];
-    const specs = computeBuildingSpecs(city);
-    const names = (city?.plots || []).map((p: any, i: number) => p.building?.name || p.building?.type || `Edifício ${i + 1}`);
-    return { boxes: specs.map((s) => s.box), specs, names };
-  }, [cities, selectedCityId]);
-  const boxes = buildingData.boxes;
+    const boxes: BuildingBoxAABB[] = [];
+    const specs: BuildingSpec[] = [];
+    for (const city of cities || []) {
+      const worldPos = cityWorldPosition(city.id);
+      const ox = worldPos?.x ?? 0;
+      const oz = worldPos?.z ?? 0;
+
+      for (const spec of computeBuildingSpecs(city)) {
+        if (!spec.hasBuilding) continue; // terreno vazio é atravessável
+        const shifted: BuildingSpec = {
+          ...spec,
+          pos: [spec.pos[0] + ox, spec.pos[1], spec.pos[2] + oz],
+          box: {
+            minX: spec.box.minX + ox,
+            maxX: spec.box.maxX + ox,
+            minZ: spec.box.minZ + oz,
+            maxZ: spec.box.maxZ + oz,
+          },
+        };
+        specs.push(shifted);
+        boxes.push(shifted.box);
+      }
+
+      // Distritos de preenchimento: o render usa exatamente esta função.
+      for (const filler of computeFillerBuildings(city, {
+        radius: CITY_LIMIT,
+        spacing: 46,
+        avoid: { minX: -150, maxX: 150, minZ: -150, maxZ: 150 },
+      })) {
+        boxes.push({
+          minX: filler.box.minX + ox,
+          maxX: filler.box.maxX + ox,
+          minZ: filler.box.minZ + oz,
+          maxZ: filler.box.maxZ + oz,
+        });
+      }
+    }
+    return { boxes, specs };
+  }, [cities]);
+
+  // Registra os prédios no mundo de colisão (o Player lê tudo de uma vez).
+  useEffect(() => {
+    setColliders('city-buildings', { boxes: buildingData.boxes });
+    return () => clearColliders('city-buildings');
+  }, [buildingData]);
 
   // Outfit equipado → cores do avatar 3D em tempo real
   const equippedItems = useMemo(() => {
@@ -257,10 +318,15 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
     const analogMagnitude = Math.hypot(inputState.analogX, inputState.analogY);
     const analogMoving = inputState.analogActive && analogMagnitude > 0.06;
     const sprint = inputState.sprint || (analogMoving && analogMagnitude > 0.82);
-    // Cumprimento: para durante uns instantes; depois pode andar e falar.
-    const conversationLock = !!worldBus.conversation.npcId && performance.now() < worldBus.conversation.lockedUntil;
-    // Colisão ativa: cidade OU interior
-    const activeBoxes = worldBus.interior.inside ? ROOM_ALL_BOXES : boxes;
+    // Cumprimento: para durante uns instantes; com a conversa aberta fica
+    // parado a respirar e virado para o NPC até fechar o painel.
+    const onFoot = !isDriving && !ride.active && !inFlight;
+    const talking = onFoot && worldBus.conversation.open && !!worldBus.conversation.npcId;
+    const conversationLock =
+      onFoot && !!worldBus.conversation.npcId && performance.now() < worldBus.conversation.lockedUntil;
+    // Colisão ativa: cidade/mundo OU interior.
+    const activeBoxes = worldBus.interior.inside ? ROOM_ALL_BOXES : getBoxColliders();
+    const activeCircles: readonly CircleCollider[] = worldBus.interior.inside ? NO_CIRCLES : getCircleColliders();
 
     // ——— MODO DE VOO (Aeroporto da Blue City) ———
     if (inFlight) {
@@ -347,7 +413,21 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
     // ——— Controlos de caminhada ———
     // Teclado: W/S andam, A/D viram. Telemóvel: joystick analógico suave,
     // relativo à câmara; a personagem roda e acelera gradualmente.
-    const locked = seated || conversationLock;
+    const locked = seated || conversationLock || talking;
+
+    // Ao conversar, o corpo vira-se para o NPC e os pés param. A animação
+    // passa a respiração de conversa (ver CharacterModel).
+    if (talking && !seated) {
+      const dxNpc = worldBus.conversation.x - g.position.x;
+      const dzNpc = worldBus.conversation.z - g.position.z;
+      if (Math.hypot(dxNpc, dzNpc) > 0.4) {
+        const desired = Math.atan2(dxNpc, dzNpc);
+        const diff = ((desired - facing.current + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        facing.current += diff * Math.min(1, dt * 7);
+        g.rotation.y = facing.current;
+      }
+    }
+
     const forwardInput = locked ? 0 : (inputState.forward ? 1 : 0) - (inputState.backward ? 1 : 0);
     const turnInput = locked ? 0 : (inputState.left ? 1 : 0) - (inputState.right ? 1 : 0);
     let moving = forwardInput !== 0 && !ride.active && !seated;
@@ -424,25 +504,54 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
         const dx = Math.sin(facing.current) * speed * dt;
         const dz = Math.cos(facing.current) * speed * dt;
 
-        // Colisão por eixo (raio do player 0.5) contra prédios
+        // Colisão do mundo: prédios, muros, árvores, postes, bancos, fontes…
         const R = 0.5;
-        let hitWall = false;
-        let nx = worldBus.interior.inside ? g.position.x + dx : clampWorldX(g.position.x + dx);
-        for (const b of activeBoxes) {
-          if (nx + R > b.minX && nx - R < b.maxX && g.position.z + R > b.minZ && g.position.z - R < b.maxZ) {
-            nx = dx > 0 ? b.minX - R : b.maxX + R;
-            hitWall = true;
+        const solved = resolveMovement(
+          g.position.x,
+          g.position.z,
+          dx,
+          dz,
+          R,
+          activeBoxes,
+          activeCircles
+        );
+        let nx = solved.x;
+        let nz = solved.z;
+        let hitWall = solved.hit;
+
+        // Carros estacionados também são sólidos: dois círculos por carro
+        // (frente e traseira) acompanham o comprimento real do veículo.
+        if (!worldBus.interior.inside) {
+          PARKED_CAR_CIRCLES.length = 0;
+          for (const car of worldBus.cars) {
+            if (!car.parked) continue;
+            if (
+              worldBus.driving &&
+              worldBus.drivenCarIndex >= 0 &&
+              worldBus.cars[worldBus.drivenCarIndex] === car
+            ) {
+              continue;
+            }
+            const fx = Math.sin(car.rot);
+            const fz = Math.cos(car.rot);
+            for (const off of [-1.15, 1.15]) {
+              PARKED_CAR_CIRCLES.push({
+                x: car.x + fx * off,
+                z: car.z + fz * off,
+                r: 1.05,
+              });
+            }
+          }
+          if (PARKED_CAR_CIRCLES.length > 0) {
+            const pushed = pushOutOfCircles(nx, nz, R, PARKED_CAR_CIRCLES, 2);
+            nx = pushed.x;
+            nz = pushed.z;
+            hitWall = hitWall || pushed.hit;
           }
         }
-        g.position.x = nx;
-        let nz = worldBus.interior.inside ? g.position.z + dz : clampWorldZ(g.position.z + dz);
-        for (const b of activeBoxes) {
-          if (g.position.x + R > b.minX && g.position.x - R < b.maxX && nz + R > b.minZ && nz - R < b.maxZ) {
-            nz = dz > 0 ? b.minZ - R : b.maxZ + R;
-            hitWall = true;
-          }
-        }
-        g.position.z = nz;
+
+        g.position.x = worldBus.interior.inside ? nx : clampWorldX(nx);
+        g.position.z = worldBus.interior.inside ? nz : clampWorldZ(nz);
 
         // 🚨 Multas por má condução (colidir a conduzir)
         if (hitWall && isDriving) {
@@ -457,8 +566,16 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
       g.rotation.y = facing.current;
     }
 
-    // Pulo + gravidade (não pula a conduzir, em viagem, sentado ou a cumprimentar)
-    if (inputState.jump && grounded.current && !isDriving && !ride.active && !seated && !conversationLock) {
+    // Pulo + gravidade (não pula a conduzir, em viagem, sentado ou a falar)
+    if (
+      inputState.jump &&
+      grounded.current &&
+      !isDriving &&
+      !ride.active &&
+      !seated &&
+      !conversationLock &&
+      !talking
+    ) {
       velocityY.current = JUMP_FORCE;
       grounded.current = false;
     }
@@ -483,6 +600,7 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
     motion.current.moving = moving;
     motion.current.sprint = sprint;
     motion.current.seated = seated;
+    motion.current.talking = talking;
 
     // ——— Passos (som) ———
     if (moving && !isDriving && !ride.active && !seated) {
@@ -624,11 +742,11 @@ export function PlayerR3F({ onReady }: { onReady?: (mesh: THREE.Group) => void }
     // Próximo prédio (para 🚪 Entrar) — só fora de interiores
     let nearB: BuildingMeta | null = null;
     if (!worldBus.interior.inside) {
-      buildingData.specs.forEach((s, i) => {
+      buildingData.specs.forEach((s) => {
         const d = Math.hypot(s.pos[0] - g.position.x, s.pos[2] - g.position.z);
         if (d < 10 && (!nearB || d < nearB.dist)) {
           nearB = {
-            name: buildingData.names[i] || 'Edifício',
+            name: s.name || 'Edifício',
             dist: d,
             type: s.type,
             owned: s.owned,

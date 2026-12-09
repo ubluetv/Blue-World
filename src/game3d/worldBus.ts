@@ -183,11 +183,14 @@ type WorldBusState = {
   nearbyNpc: NearbyNpc | null;
   /** histórico curto de conversas */
   lastNpcId: string | null;
-  /** Conversa aberta — o NPC para e o jogador cumprimenta antes de seguir. */
+  /** Conversa aberta — o NPC para e o jogador fica parado a respirar. */
   conversation: {
     open: boolean;
     npcId: string | null;
     name: string;
+    /** posição do NPC no mundo (para o jogador se virar para ele) */
+    x: number;
+    z: number;
     startedAt: number;
     /** pequena pausa de cumprimento; depois pode andar e falar */
     lockedUntil: number;
@@ -323,7 +326,7 @@ export const worldBus: WorldBusState = {
 
   nearbyNpc: null,
   lastNpcId: null,
-  conversation: { open: false, npcId: null, name: '', startedAt: 0, lockedUntil: 0 },
+  conversation: { open: false, npcId: null, name: '', x: 0, z: 0, startedAt: 0, lockedUntil: 0 },
 
   flight: {
     active: false,
